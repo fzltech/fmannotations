@@ -9,7 +9,6 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Microsoft.CodeAnalysis.Text;
 
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class PredicateExpressionAnalyzer : DiagnosticAnalyzer
@@ -65,7 +64,9 @@ public sealed class PredicateExpressionAnalyzer : DiagnosticAnalyzer
 
         if (!PredicateParser.TryParse(exprText, out var root, out var error))
         {
-            var location = GetSyntaxErrorLocation(attributeSyntax, firstArg, exprText, error?.Position ?? 0);
+            // One character at the error: the parser knows where it stopped, not how far the
+            // mistake reaches. An escape there is underlined whole.
+            var location = PredicateLocation.Get(attributeSyntax, firstArg, error?.Position ?? 0, 1);
             context.ReportDiagnostic(Diagnostic.Create(
                 Diagnostics.FMV0001,
                 location,
@@ -84,7 +85,8 @@ public sealed class PredicateExpressionAnalyzer : DiagnosticAnalyzer
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     Diagnostics.FMV0002,
-                    firstArg.GetLocation(),
+                    PredicateLocation.Get(
+                        attributeSyntax, firstArg, oldNode.Position, OldCallLength(exprText, oldNode.Position)),
                     oldNode.Name,
                     attrShortName));
             }
@@ -135,31 +137,13 @@ public sealed class PredicateExpressionAnalyzer : DiagnosticAnalyzer
         return name;
     }
 
-    private static Location GetSyntaxErrorLocation(
-        AttributeSyntax attributeSyntax,
-        AttributeArgumentSyntax firstArg,
-        string exprText,
-        int errorPosition)
+    /// <summary>
+    /// The length of the <c>old(...)</c> call that starts at <paramref name="position"/>, through
+    /// its closing parenthesis. The parser only admits <c>old(Name)</c>, so the first ')' closes it.
+    /// </summary>
+    private static int OldCallLength(string exprText, int position)
     {
-        if (firstArg.Expression is LiteralExpressionSyntax literal && literal.Token.IsKind(SyntaxKind.StringLiteralToken))
-        {
-            var token = literal.Token;
-            var rawText = token.Text;
-            var contentStart = rawText.StartsWith("@\"", StringComparison.Ordinal)
-                ? token.SpanStart + 2
-                : rawText.StartsWith("\"", StringComparison.Ordinal)
-                    ? token.SpanStart + 1
-                    : token.SpanStart;
-
-            var start = contentStart + errorPosition;
-            if (start >= token.Span.End)
-            {
-                start = Math.Max(token.SpanStart, token.Span.End - 1);
-            }
-            var length = Math.Max(1, Math.Min(1, token.Span.End - start));
-            return Location.Create(attributeSyntax.SyntaxTree, new TextSpan(start, length));
-        }
-
-        return firstArg.GetLocation();
+        var close = exprText.IndexOf(')', position);
+        return close >= 0 ? close - position + 1 : "old".Length;
     }
 }

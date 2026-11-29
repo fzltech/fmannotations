@@ -8,7 +8,6 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Microsoft.CodeAnalysis.Text;
 
 public static class PredicateSemanticValidator
 {
@@ -1361,25 +1360,5 @@ public static class PredicateSemanticValidator
         string exprText,
         int position,
         int length)
-    {
-        if (argSyntax.Expression is LiteralExpressionSyntax literal && literal.Token.IsKind(SyntaxKind.StringLiteralToken))
-        {
-            var token = literal.Token;
-            var rawText = token.Text;
-            var contentStart = rawText.StartsWith("@\"", StringComparison.Ordinal)
-                ? token.SpanStart + 2
-                : rawText.StartsWith("\"", StringComparison.Ordinal)
-                    ? token.SpanStart + 1
-                    : token.SpanStart;
-
-            var start = contentStart + Math.Max(0, position);
-            if (start < token.Span.End)
-            {
-                var len = Math.Max(1, Math.Min(length, token.Span.End - start));
-                return Location.Create(attributeSyntax.SyntaxTree, new TextSpan(start, len));
-            }
-        }
-
-        return argSyntax.GetLocation();
-    }
+        => PredicateLocation.Get(attributeSyntax, argSyntax, position, length);
 }
