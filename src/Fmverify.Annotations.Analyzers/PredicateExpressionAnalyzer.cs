@@ -14,6 +14,8 @@ using Microsoft.CodeAnalysis.Text;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class PredicateExpressionAnalyzer : DiagnosticAnalyzer
 {
+    private const string AnnotationsNamespace = "Fmverify.Annotations";
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
         ImmutableArray.Create(
             Diagnostics.FMV0001,
@@ -104,8 +106,14 @@ public sealed class PredicateExpressionAnalyzer : DiagnosticAnalyzer
     {
         var typeInfo = context.SemanticModel.GetTypeInfo(attributeSyntax, context.CancellationToken);
         string? name = null;
-        if (typeInfo.Type is INamedTypeSymbol attributeType)
+        if (typeInfo.Type is INamedTypeSymbol attributeType && attributeType.TypeKind != TypeKind.Error)
         {
+            // The checker matches attribute types by full type name, so a resolved attribute from
+            // any other namespace is not ours, however its short name reads. Only an attribute that
+            // does not resolve at all (mid-edit, missing reference) falls back to the syntax below.
+            if (attributeType.ContainingNamespace?.ToDisplayString() != AnnotationsNamespace)
+                return null;
+
             name = attributeType.Name;
         }
         else

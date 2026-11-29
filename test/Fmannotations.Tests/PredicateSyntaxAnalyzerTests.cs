@@ -145,4 +145,63 @@ public class PredicateSyntaxAnalyzerTests
 
         Assert.Empty(diagnostics);
     }
+
+    // Another library's contract attributes share the short names. Their arguments are not
+    // fmverify predicates, so the analyzer must leave them alone: the checker matches by full type
+    // name, and the analyzer may not be looser than the checker.
+    private const string ForeignContracts = """
+        namespace Other.Contracts
+        {
+            using System;
+
+            [AttributeUsage(AttributeTargets.All, AllowMultiple = true)]
+            public sealed class RequiresAttribute : Attribute { public RequiresAttribute(string text) { } }
+
+            [AttributeUsage(AttributeTargets.All, AllowMultiple = true)]
+            public sealed class EnsuresAttribute : Attribute { public EnsuresAttribute(string text) { } }
+
+            [AttributeUsage(AttributeTargets.All, AllowMultiple = true)]
+            public sealed class InvariantAttribute : Attribute { public InvariantAttribute(string text) { } }
+
+            [AttributeUsage(AttributeTargets.All, AllowMultiple = true)]
+            public sealed class MeasureAttribute : Attribute { public MeasureAttribute(string text) { } }
+        }
+        """;
+
+    [Fact]
+    public async Task ForeignAttributes_WithSameShortNames_Emit_NoDiagnostics()
+    {
+        var source = """
+            using Other.Contracts;
+
+            [Invariant("value is never null %%")]
+            [Measure("not >= an expression")]
+            public class TestClass
+            {
+                [Requires("x >")]
+                [Ensures("old(")]
+                public void Step() { }
+            }
+            """ + ForeignContracts;
+
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(source);
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public async Task ForeignAttribute_FullyQualified_Emits_NoDiagnostics()
+    {
+        var source = """
+            public class TestClass
+            {
+                [Other.Contracts.Requires("x >")]
+                public void Step() { }
+            }
+            """ + ForeignContracts;
+
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(source);
+
+        Assert.Empty(diagnostics);
+    }
 }
