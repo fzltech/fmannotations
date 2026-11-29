@@ -68,4 +68,13 @@ public static class Diagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "An index read's target is not an indexable collection, or its index is not an int.");
+
+    public static readonly DiagnosticDescriptor FMV0008 = new(
+        id: "FMV0008",
+        title: "Ambiguous type name",
+        messageFormat: "Type name '{0}' is ambiguous between {1}; qualify it with its namespace",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "A type name in a predicate matches more than one type, so which one it means cannot be decided.");
 }

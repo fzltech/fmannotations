@@ -710,7 +710,26 @@ public static class PredicateSemanticValidator
         if (path.Count >= 2 && ResolveMember(receiverType, path[0]) == null)
         {
             var enumTypeName = string.Join(".", path.Take(path.Count - 1));
-            var enumType = FindEnumType(compilation, enumTypeName);
+            var enumCandidates = FindEnumTypes(compilation, enumTypeName);
+            if (enumCandidates.Count > 1)
+            {
+                // Picking one would be a coin flip by namespace order — the same rule FindType
+                // applies to static call receivers. Refuse by name so the reader qualifies it.
+                var shown = enumCandidates
+                    .Select(candidate => $"'{candidate.ToDisplayString()}'")
+                    .OrderBy(name => name, StringComparer.Ordinal)
+                    .ToList();
+                var pos = FindSegmentPosition(exprText, member.Position, path[0]);
+                var loc = GetLocation(attributeSyntax, argSyntax, exprText, pos, enumTypeName.Length);
+                context.ReportDiagnostic(Diagnostic.Create(
+                    Diagnostics.FMV0008,
+                    loc,
+                    enumTypeName,
+                    string.Join(", ", shown.Take(shown.Count - 1)) + " and " + shown[shown.Count - 1]));
+                return null;
+            }
+
+            var enumType = enumCandidates.FirstOrDefault();
             if (enumType != null)
             {
                 var memberName = path[path.Count - 1];
@@ -1250,14 +1269,19 @@ public static class PredicateSemanticValidator
         return null;
     }
 
-    private static INamedTypeSymbol? FindEnumType(Compilation compilation, string typeName)
+    /// <summary>
+    /// Every enum in the annotated compilation whose simple or display name is
+    /// <paramref name="typeName"/>. The caller refuses more than one: ambiguity is the reader's
+    /// to resolve by qualifying the name, never the analyzer's to settle by namespace order.
+    /// </summary>
+    private static List<INamedTypeSymbol> FindEnumTypes(Compilation compilation, string typeName)
     {
         var candidates = new List<INamedTypeSymbol>();
         FindEnumTypesInNamespace(compilation.Assembly.GlobalNamespace, typeName, candidates);
 
         // The same assembly rule as a static type: the runtime looks in the receiver's assembly,
         // and an enum from a referenced assembly would resolve here but not at gate time.
-        return candidates.FirstOrDefault();
+        return candidates;
     }
 
     private static void FindEnumTypesInNamespace(INamespaceSymbol ns, string typeName, List<INamedTypeSymbol> candidates)

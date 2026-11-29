@@ -154,4 +154,52 @@ public class PredicateSemanticAnalyzerTests
 
         Assert.Empty(diagnostics);
     }
+
+    // Two enums share the simple name `Status`. Both declare `Done`, so picking either one would
+    // type-check: the test pins that the analyzer refuses to pick rather than guessing silently.
+    private const string TwoStatusEnums = """
+        namespace Ns1 { public enum Status { Open, Done } }
+        namespace Ns2 { public enum Status { Done, Archived } }
+        """;
+
+    [Fact]
+    public async Task Invariant_AmbiguousEnumTypeName_Emits_FMV0008()
+    {
+        var source = """
+            using Fmverify.Annotations;
+
+            [Invariant("State == Status.Done")]
+            public class MyClass
+            {
+                public Ns1.Status State;
+            }
+            """ + TwoStatusEnums;
+
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(source);
+
+        var diag = Assert.Single(diagnostics);
+        Assert.Equal("FMV0008", diag.Id);
+        Assert.Equal(
+            "Type name 'Status' is ambiguous between 'Ns1.Status' and 'Ns2.Status'; qualify it with its namespace",
+            diag.GetMessage());
+        Assert.Equal("Status", diag.Location.SourceTree!.ToString().Substring(diag.Location.SourceSpan.Start, diag.Location.SourceSpan.Length));
+    }
+
+    [Fact]
+    public async Task Invariant_QualifiedEnumTypeName_Emits_NoDiagnostics()
+    {
+        var source = """
+            using Fmverify.Annotations;
+
+            [Invariant("State == Ns1.Status.Done")]
+            public class MyClass
+            {
+                public Ns1.Status State;
+            }
+            """ + TwoStatusEnums;
+
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(source);
+
+        Assert.Empty(diagnostics);
+    }
 }
