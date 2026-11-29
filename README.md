@@ -41,7 +41,7 @@ For air-gapped or feedless environments, `fmverify add-annotations <target> --so
 - `lib/net8.0/Fmverify.Annotations.dll`
 - `lib/net9.0/Fmverify.Annotations.dll`
 - `lib/net10.0/Fmverify.Annotations.dll`
-- `analyzers/dotnet/cs/Fmverify.Annotations.Analyzers.dll` — the Roslyn predicate analyzer (`FMV0001`–`FMV0007`), included only in the package (not in the source copy)
+- `analyzers/dotnet/cs/Fmverify.Annotations.Analyzers.dll` — the Roslyn predicate analyzer (`FMV0001`–`FMV0008`), included only in the package (not in the source copy)
 
 ## Versioning
 

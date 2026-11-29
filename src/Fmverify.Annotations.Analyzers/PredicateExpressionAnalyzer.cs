@@ -22,7 +22,8 @@ public sealed class PredicateExpressionAnalyzer : DiagnosticAnalyzer
             Diagnostics.FMV0004,
             Diagnostics.FMV0005,
             Diagnostics.FMV0006,
-            Diagnostics.FMV0007);
+            Diagnostics.FMV0007,
+            Diagnostics.FMV0008);
 
     public override void Initialize(AnalysisContext context)
     {
