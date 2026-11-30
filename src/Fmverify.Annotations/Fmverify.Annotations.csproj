@@ -19,13 +19,23 @@
     <PackageId>Fmverify.Annotations</PackageId>
     <!--
       The repository VERSION file is the single home for the published package version. The release
-      workflow writes it, and both this project and PinnedVersions.AnnotationsPackage read it.
+      workflow writes it and this project reads it. (fmverify pins the version it consumes on its
+      own side; nothing in this repository reads that pin.)
     -->
     <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../VERSION').Trim())</Version>
     <Authors>fmverify contributors</Authors>
     <Description>Attributes to declare formal verification contracts ([Requires], [Ensures], [Invariant], [Measure], [Step], [Deterministic]).</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/fzltech/fmannotations</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/fzltech/fmannotations</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>formal-verification;contracts;design-by-contract;roslyn-analyzer;fmverify</PackageTags>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Fmverify.Annotations.Analyzers\Fmverify.Annotations.Analyzers.csproj"

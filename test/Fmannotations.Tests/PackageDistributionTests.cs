@@ -1,13 +1,16 @@
 using System.IO.Compression;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Text;
+using System.Xml.Linq;
 using Xunit;
 
 namespace Fmannotations.Tests;
 
 /// <summary>
-/// What the published package contains. Each test packs a private copy of <c>src/</c> and
-/// <c>VERSION</c>, so it sees exactly what a fresh checkout would pack and never shares
-/// <c>bin/</c> or <c>obj/</c> with the build that is running the tests.
+/// What the published package contains. Each test packs a private copy of <c>src/</c>,
+/// <c>VERSION</c> and <c>README.md</c>, so it sees exactly what a fresh checkout would pack and
+/// never shares <c>bin/</c> or <c>obj/</c> with the build that is running the tests.
 /// </summary>
 public class PackageDistributionTests
 {
@@ -37,6 +40,7 @@ public class PackageDistributionTests
             var repoRoot = FindRepoRoot();
             CopySources(Path.Combine(repoRoot, "src"), Path.Combine(Root, "src"));
             File.Copy(Path.Combine(repoRoot, "VERSION"), Path.Combine(Root, "VERSION"));
+            File.Copy(Path.Combine(repoRoot, "README.md"), Path.Combine(Root, "README.md"));
         }
 
         public string Root { get; }
@@ -144,4 +148,83 @@ public class PackageDistributionTests
         var built = Path.Combine(redirected, "Release", "netstandard2.0", "Fmverify.Annotations.Analyzers.dll");
         Assert.Equal(File.ReadAllBytes(built), packed);
     }
+    private static XElement NuspecMetadata(ZipArchive zip)
+    {
+        var nuspec = Assert.Single(zip.Entries, e => e.FullName == "Fmverify.Annotations.nuspec");
+        using var stream = nuspec.Open();
+        var document = XDocument.Load(stream);
+        return document.Root!.Elements().Single(e => e.Name.LocalName == "metadata");
+    }
+
+    private static XElement? Child(XElement parent, string name) =>
+        parent.Elements().SingleOrDefault(e => e.Name.LocalName == name);
+
+    [Fact]
+    public void Package_shows_the_readme_and_links_back_to_the_repository()
+    {
+        using var workspace = new PackWorkspace();
+        using var zip = workspace.Pack();
+        var metadata = NuspecMetadata(zip);
+
+        Assert.Equal("README.md", Child(metadata, "readme")?.Value);
+        Assert.Equal(
+            File.ReadAllBytes(Path.Combine(FindRepoRoot(), "README.md")),
+            ReadEntry(zip, "README.md"));
+
+        Assert.Equal(RepositoryUrl, Child(metadata, "projectUrl")?.Value);
+        var repository = Child(metadata, "repository");
+        Assert.NotNull(repository);
+        Assert.Equal("git", repository!.Attribute("type")?.Value);
+        Assert.Equal(RepositoryUrl, repository.Attribute("url")?.Value);
+
+        Assert.Equal("MIT", Child(metadata, "license")?.Value);
+    }
+
+    [Fact]
+    public void Packed_assemblies_carry_their_pdb()
+    {
+        // The feed is GitHub Packages, which takes no .snupkg, so the PDB has to travel inside the
+        // DLL for a debugger to step into the library.
+        using var workspace = new PackWorkspace();
+        using var zip = workspace.Pack();
+
+        var assemblies = zip.Entries.Where(e => e.FullName.EndsWith(".dll")).ToList();
+        Assert.NotEmpty(assemblies);
+        foreach (var assembly in assemblies)
+        {
+            using var pe = new PEReader(new MemoryStream(ReadEntry(zip, assembly.FullName)));
+            Assert.True(
+                pe.ReadDebugDirectory().Any(d => d.Type == DebugDirectoryEntryType.EmbeddedPortablePdb),
+                $"{assembly.FullName} has no embedded PDB.");
+        }
+
+        Assert.DoesNotContain(zip.Entries, e => e.FullName.EndsWith(".pdb"));
+    }
+
+    /// <summary>
+    /// The library these tests reference was built inside this git checkout, so its PDB must map
+    /// its sources to this repository on GitHub. The packed copies above are built from a scratch
+    /// directory with no git metadata, which is why this reads the in-repository build instead.
+    /// </summary>
+    [Fact]
+    public void Built_library_maps_its_sources_to_the_repository()
+    {
+        var location = typeof(Fmverify.Annotations.RequiresAttribute).Assembly.Location;
+        using var pe = new PEReader(File.OpenRead(location));
+        var embedded = pe.ReadDebugDirectory().Single(d => d.Type == DebugDirectoryEntryType.EmbeddedPortablePdb);
+        using var provider = pe.ReadEmbeddedPortablePdbDebugDirectoryData(embedded);
+        var pdb = provider.GetMetadataReader();
+
+        var sourceLinkKind = new Guid("CC110556-A091-4D38-9FEC-25AB9A351A6A");
+        var sourceLink = pdb.CustomDebugInformation
+            .Select(pdb.GetCustomDebugInformation)
+            .Where(info => pdb.GetGuid(info.Kind) == sourceLinkKind)
+            .Select(info => Encoding.UTF8.GetString(pdb.GetBlobBytes(info.Value)))
+            .SingleOrDefault();
+
+        Assert.NotNull(sourceLink);
+        Assert.Contains("https://raw.githubusercontent.com/fzltech/fmannotations/", sourceLink);
+    }
+
+    private const string RepositoryUrl = "https://github.com/fzltech/fmannotations";
 }

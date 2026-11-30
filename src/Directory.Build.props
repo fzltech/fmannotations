@@ -1,0 +1,30 @@
+<Project>
+
+  <!--
+    Debugging into the shipped assemblies (the attribute library and the analyzer).
+
+    Source Link: the .NET 8+ SDK includes the GitHub provider, so no Microsoft.SourceLink.GitHub
+    reference is needed. It records the commit and the raw.githubusercontent.com URL of every source
+    file in the PDB, and a debugger fetches the exact source from there.
+
+    Embedded PDB rather than a .snupkg: the package is published to GitHub Packages, which has no
+    symbol server and does not accept symbol packages. A PDB inside the DLL travels with the
+    package itself, so stepping in works for every adopter that restores it.
+  -->
+  <PropertyGroup>
+    <DebugType>embedded</DebugType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <!--
+    On CI, normalise the paths recorded in the PDB to /_/ so the build does not depend on where the
+    runner checked the repository out. Locally it stays off, so a local build keeps real paths and
+    a debugger finds the files on disk.
+  -->
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+</Project>
