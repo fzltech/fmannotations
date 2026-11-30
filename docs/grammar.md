@@ -1,0 +1,279 @@
+# Predicate language reference
+
+`[Requires]`, `[Ensures]`, `[Invariant]` and `[Measure]` take a predicate written as a string. This
+page is the whole language: what parses, what each construct means, and what the analyzer in the
+`Fmverify.Annotations` package checks at compile time. Each check names the diagnostic it reports;
+the [diagnostics index](diagnostics/README.md) has a page for each one.
+
+```csharp
+[Invariant("Count >= 0 && Count <= Capacity")]
+public class Queue
+{
+    public int Count;
+    public int Capacity;
+
+    [Requires("Count < Capacity")]
+    [Ensures("Count == old(Count) + 1")]
+    public void Push(int item) { }
+}
+```
+
+The name of a public parameterless `bool` member, such as `nameof(CanPush)`, is the one-identifier
+case of the same language.
+
+## Grammar
+
+ISO-style EBNF. `{ x }` is zero or more, `[ x ]` is optional. Whitespace between tokens is ignored.
+
+```ebnf
+predicate   = implication ;
+
+implication = disjunction , [ "==>" , implication ] ;           (* right-associative *)
+disjunction = conjunction , { "||" , conjunction } ;
+conjunction = comparison , { "&&" , comparison } ;
+comparison  = additive , [ comp-op , additive ] ;                (* at most one: not chained *)
+comp-op     = "<" | "<=" | ">" | ">=" | "==" | "!=" | "in" ;
+additive    = unary , { ( "+" | "-" ) , unary } ;
+unary       = "!" , unary | postfix ;
+
+postfix     = atom , { member | index | arguments } ;
+member      = "." , identifier ;
+index       = "[" , implication , "]" ;
+arguments   = "(" , [ implication , { "," , implication } ] , ")" ;
+
+atom        = integer
+            | "true" | "false"
+            | int-bound
+            | path
+            | old
+            | collection-quantifier
+            | binder-quantifier
+            | "(" , implication , ")" ;
+
+int-bound   = "int" , "." , ( "MaxValue" | "MinValue" ) ;
+path        = identifier , { "." , identifier } ;
+old         = "old" , "(" , identifier , ")" ;
+collection-quantifier
+            = ( "all" | "any" ) , "(" , path , "," , implication , ")" ;
+binder-quantifier
+            = ( "forall" | "exists" ) , identifier , [ ":" , path ] , "::" , implication ;
+
+identifier  = ( letter | "_" ) , { letter | digit | "_" } ;      (* not a keyword *)
+integer     = digit , { digit } ;                                (* fits in an int *)
+keyword     = "true" | "false" | "old" | "all" | "any" | "in" | "forall" | "exists" ;
+```
+
+### Precedence
+
+From loosest to tightest:
+
+| Level | Operators | Associativity |
+|-------|-----------|---------------|
+| 1 | `==>` | right: `a ==> b ==> c` is `a ==> (b ==> c)` |
+| 2 | `\|\|` | left |
+| 3 | `&&` | left |
+| 4 | `<` `<=` `>` `>=` `==` `!=` `in` | none: `a < b < c` does not parse |
+| 5 | `+` `-` | left |
+| 6 | `!` (prefix) | right |
+| 7 | `.` member, `[...]` index, `(...)` call (postfix) | left |
+
+### What the grammar leaves out
+
+- **No unary minus.** `-1` does not parse. Write `0 - 1`, or `int.MinValue` for the bound.
+- **No `*`, `/`, `%`, `?:`, casts, string or character literals.** A character outside the
+  language is reported where it stands (FMV0001).
+- **Integer literals are `int`.** A literal larger than `int.MaxValue` is a syntax error.
+- **A quantifier body reaches as far right as it can.** `forall i: int :: P && Q` quantifies over
+  `P && Q`. Parenthesize the quantifier to end it early: `(forall i: int :: P) && Q`.
+
+## Values and types
+
+The language has two value types, `int` and `bool`. Members of any other type can be navigated
+through with `.`, but only an `int` or a `bool` can be compared, added or combined.
+
+| Construct | Operands | Result |
+|-----------|----------|--------|
+| `!a`, `a && b`, `a \|\| b`, `a ==> b` | `bool` | `bool` |
+| `a + b`, `a - b` | `int` | `int` |
+| `a < b`, `a <= b`, `a > b`, `a >= b` | `int` | `bool` |
+| `a == b`, `a != b` | both `int` or both `bool` | `bool` |
+| `x in xs` | `x` is `int` or `bool`; `xs` is a collection of that type | `bool` |
+
+**Enums are ints.** An enum-typed member, an enum member such as `TaskState.Done`, and an
+enum-returning call all have type `int`, so they compare with each other and with integer literals.
+
+A mismatch is FMV0004:
+
+```csharp
+[Invariant("Count + IsOpen > 0")]
+// FMV0004: Predicate expression evaluates to 'bool', but [Invariant] requires 'int'
+```
+
+## Constructs
+
+### Literals and bounds
+
+`0`, `42`, `true`, `false`. The two `int` bounds are written the C# way and are constants, not
+member reads:
+
+```csharp
+[Invariant("Count < int.MaxValue")]
+```
+
+### Member paths
+
+A name reads a field or property of the **receiver**, the object the predicate is about. A dotted
+path reads through nested members:
+
+```csharp
+[Invariant("Head.Next.Value >= 0")]
+```
+
+Lookup includes inherited members. A name that is not a member is FMV0003.
+
+### Enum members
+
+`TypeName.Member` names an enum constant when the receiver has no member called `TypeName`. The
+enum must be declared in the annotated assembly:
+
+```csharp
+[Invariant("State != TaskState.Cancelled || Retries == 0")]
+```
+
+When two enums in the compilation share the name, the reference is refused rather than guessed
+(FMV0008). Qualify it with its namespace: `MyApp.Scheduling.TaskState.Cancelled`.
+
+### `old(...)`
+
+`old(Name)` is the value the member `Name` had when the seam was entered. It takes exactly one
+member name, not a path or an expression:
+
+```csharp
+[Ensures("Count == old(Count) - 1")]
+```
+
+It is permitted in `[Ensures]` only (FMV0002 elsewhere), and never inside a quantifier body
+(FMV0001), because an element the run produced has no earlier value to name.
+
+### Calls
+
+A call evaluates a method and uses its return value.
+
+| Written | Called on |
+|---------|-----------|
+| `IsFull()` | the receiver |
+| `Buffer.IsFull()` | the receiver's `Buffer` member, when it has one |
+| `Limits.Max(Count)` | the static type `Limits`, when the receiver has no member `Limits` |
+| `Next().IsFull()` | the result of the previous call |
+
+The callee must:
+
+- be an ordinary method that returns a value, with by-value parameters only;
+- **carry a `[Requires]` or `[Ensures]` contract** of its own (FMV0005). A call with no contract
+  would be a predicate that passes without saying anything;
+- for a static call, be declared on a non-generic class, struct or interface in the annotated
+  assembly, under a name no other type there shares.
+
+Arguments bind by identity, reference or boxing conversion only. `Foo(1)` does not bind to
+`Foo(long)`, because the runtime does not widen numbers. An `int` binds to an enum parameter and an
+enum to an `int` parameter.
+
+```csharp
+public static class Limits
+{
+    [Ensures("true")]
+    public static int Max(int n) => n * 2;
+}
+
+[Invariant("Count <= Limits.Max(Capacity)")]
+```
+
+### Membership: `in`
+
+`x in xs` is true when `xs` contains `x`. `xs` is a member path or call result of a collection type
+(an array, or anything implementing `IEnumerable<T>`, but not `string`). `x` is an `int` or a `bool`
+of exactly the element type, or an `int` against enum elements (FMV0004 otherwise).
+
+```csharp
+[Invariant("Priority in AllowedPriorities")]
+```
+
+### Index reads
+
+`xs[i]` reads one element by position. The target is a path, a member chain, or another index read
+(`Grid[r][c]`), never a call result or a literal. The analyzer admits:
+
+- arrays;
+- members typed as, or implementing, `IList<T>` or `IReadOnlyList<T>`;
+- types with an `int` indexer and an `int` `Count` or `Length` property.
+
+A `string` (indexes characters) and a dictionary (indexes by key) are refused by name, and the index
+must be an `int` (FMV0007).
+
+```csharp
+[Invariant("Items[0] <= Items[Count - 1]")]
+```
+
+### Collection quantifiers: `all` and `any`
+
+`all(xs, body)` holds when `body` holds for every element of `xs`; `any(xs, body)` when it holds
+for at least one. `xs` is a member path of a collection type. **Inside the body the receiver is the
+element**, so bare names read the element's members:
+
+```csharp
+[Invariant("all(Orders, Quantity > 0 && Price >= 0)")]
+[Invariant("any(Workers, IsIdle)")]
+```
+
+The body must be a `bool`. An `old(...)` inside it is a syntax error.
+
+### Binder quantifiers: `forall` and `exists`
+
+`forall i: int :: body` holds when `body` holds for every `i`; `exists i: int :: body` when it holds
+for at least one. The receiver stays the same inside the body, and `i` names the bound value:
+
+```csharp
+[Invariant("forall i: int :: 0 <= i && i < Count - 1 ==> Items[i] <= Items[i + 1]")]
+[Invariant("exists i :: Items[i] == 0")]
+```
+
+A bound variable is an `int`:
+
+- Written with a type, the type must be exactly `int`. `bool`, and also `System.Int32`, are
+  refused (FMV0006).
+- Written without one, the body must use the variable in an index read (`Items[i]`, `Items[i + 1]`)
+  so its type can be inferred from that read (FMV0006 otherwise).
+- A name already bound by an enclosing quantifier cannot be bound again (FMV0006).
+
+A bound variable takes precedence over a receiver member of the same name. An `old(...)` inside the
+body is a syntax error.
+
+### Implication: `==>`
+
+`a ==> b` is `!a || b`. It is mostly used to guard a quantifier body, as in the `forall` example
+above.
+
+## What each attribute checks at compile time
+
+Every attribute gets the syntax check (FMV0001), the `old(...)` placement check (FMV0002) and the
+binder scoping check (FMV0006, double binding). Beyond that:
+
+| Check | `[Invariant]` / `[Measure]` | `[Requires]` / `[Ensures]` |
+|-------|-----------------------------|----------------------------|
+| Member names resolve (FMV0003) | yes, on the declaring type | no |
+| Operand and result types (FMV0004) | yes | no |
+| Callee contracts (FMV0005) | every call | static calls only |
+| Binder types (FMV0006) | yes | no |
+| Index reads (FMV0007) | yes | no |
+| Ambiguous enum names (FMV0008) | yes | no |
+| Whole predicate is | `bool` for `[Invariant]`, `int` for `[Measure]` | not checked |
+
+`[Requires]` and `[Ensures]` are resolved on whichever object the seam's shape supplies when the
+checker runs, which is not necessarily the type that declares the method (the receiver-independence
+rule). A diagnostic about a member name there could be about the wrong object, so the analyzer
+leaves those names alone. A static call names its own type, which is why its contract is still
+checked. What the analyzer leaves unchecked is left to the fmverify gate, which resolves the
+predicate against the real receiver when it runs.
+
+An `[Invariant]` or `[Measure]` predicate is resolved against the type it is declared on, or, on a
+member, the type that contains it.

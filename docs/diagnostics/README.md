@@ -2,6 +2,7 @@
 
 The Roslyn analyzer shipped in the `Fmverify.Annotations` package checks the predicate strings in
 `[Requires]`, `[Ensures]`, `[Invariant]` and `[Measure]`. Every diagnostic is an error by default.
+The predicate language itself is described in the [grammar reference](../grammar.md).
 
 | ID | Title | First shipped |
 |----|-------|---------------|
