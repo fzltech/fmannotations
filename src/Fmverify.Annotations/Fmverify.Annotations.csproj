@@ -32,11 +32,31 @@
                       PrivateAssets="all"
                       ReferenceOutputAssembly="false" />
   </ItemGroup>
-  <ItemGroup>
-    <None Include="..\Fmverify.Annotations.Analyzers\bin\$(Configuration)\netstandard2.0\Fmverify.Annotations.Analyzers.dll"
-          Pack="true"
-          PackagePath="analyzers/dotnet/cs"
-          Visible="false" />
-  </ItemGroup>
+
+  <!--
+    The analyzer ships under analyzers/dotnet/cs. Its path is asked of the analyzer project itself
+    (GetTargetPath) rather than spelled out as bin/<Configuration>/netstandard2.0: a redirected
+    BaseOutputPath, artifacts output or Directory.Build.props would otherwise pack whatever an
+    earlier build left in bin/, or fail when nothing is there. The ProjectReference above builds it
+    first. This hook runs once per target framework, so it adds the file on one of them only.
+  -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddAnalyzerToPackage</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <Target Name="AddAnalyzerToPackage" Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <MSBuild Projects="..\Fmverify.Annotations.Analyzers\Fmverify.Annotations.Analyzers.csproj"
+             Targets="GetTargetPath"
+             RemoveProperties="TargetFramework">
+      <Output TaskParameter="TargetOutputs" ItemName="_FmverifyAnalyzerAssembly" />
+    </MSBuild>
+
+    <Error Condition="!Exists('@(_FmverifyAnalyzerAssembly)')"
+           Text="The analyzer was not built at '@(_FmverifyAnalyzerAssembly)'; refusing to pack a package without it." />
+
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(_FmverifyAnalyzerAssembly)" PackagePath="analyzers/dotnet/cs" />
+    </ItemGroup>
+  </Target>
 
 </Project>
