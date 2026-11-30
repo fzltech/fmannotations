@@ -41,7 +41,9 @@ For air-gapped or feedless environments, `fmverify add-annotations <target> --so
 - `lib/net8.0/Fmverify.Annotations.dll`
 - `lib/net9.0/Fmverify.Annotations.dll`
 - `lib/net10.0/Fmverify.Annotations.dll`
-- `analyzers/dotnet/cs/Fmverify.Annotations.Analyzers.dll` — the Roslyn predicate analyzer (`FMV0001`–`FMV0008`), included only in the package (not in the source copy)
+- `analyzers/dotnet/cs/Fmverify.Annotations.Analyzers.dll` — the Roslyn predicate analyzer (`FMV0001`–`FMV0008`), included only in the package (not in the source copy). Each diagnostic ID links from the IDE to its page under [`docs/diagnostics/`](docs/diagnostics/README.md).
+
+When you add a diagnostic or change its severity, record it in `src/Fmverify.Annotations.Analyzers/AnalyzerReleases.Unshipped.md` (the build warns with RS2000–RS2008 otherwise), add its `docs/diagnostics/<ID>.md` page, and move the Unshipped entries into `AnalyzerReleases.Shipped.md` under the new version when releasing.
 
 ## Versioning
 

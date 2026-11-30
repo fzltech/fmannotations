@@ -6,6 +6,12 @@ public static class Diagnostics
 {
     private const string Category = "Usage";
 
+    /// <summary>Where each diagnostic's documentation lives: <c>docs/diagnostics/&lt;ID&gt;.md</c>
+    /// in the repository. A test checks that every descriptor's page exists.</summary>
+    public const string HelpLinkBase = "https://github.com/fzltech/fmannotations/blob/main/docs/diagnostics/";
+
+    private static string HelpLink(string id) => HelpLinkBase + id + ".md";
+
     public static readonly DiagnosticDescriptor FMV0001 = new(
         id: "FMV0001",
         title: "Predicate expression syntax error",
@@ -13,7 +19,8 @@ public static class Diagnostics
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Predicate expression contains a syntax error.");
+        description: "Predicate expression contains a syntax error.",
+        helpLinkUri: HelpLink("FMV0001"));
 
     public static readonly DiagnosticDescriptor FMV0002 = new(
         id: "FMV0002",
@@ -22,7 +29,8 @@ public static class Diagnostics
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "old(...) cannot be used outside [Ensures] contracts.");
+        description: "old(...) cannot be used outside [Ensures] contracts.",
+        helpLinkUri: HelpLink("FMV0002"));
 
     public static readonly DiagnosticDescriptor FMV0003 = new(
         id: "FMV0003",
@@ -31,7 +39,8 @@ public static class Diagnostics
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Member is not defined on the containing type.");
+        description: "Member is not defined on the containing type.",
+        helpLinkUri: HelpLink("FMV0003"));
 
     public static readonly DiagnosticDescriptor FMV0004 = new(
         id: "FMV0004",
@@ -40,7 +49,8 @@ public static class Diagnostics
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Predicate expression evaluates to an incompatible type.");
+        description: "Predicate expression evaluates to an incompatible type.",
+        helpLinkUri: HelpLink("FMV0004"));
 
     public static readonly DiagnosticDescriptor FMV0005 = new(
         id: "FMV0005",
@@ -49,7 +59,8 @@ public static class Diagnostics
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A predicate call must target a method with a contract.");
+        description: "A predicate call must target a method with a contract.",
+        helpLinkUri: HelpLink("FMV0005"));
 
     public static readonly DiagnosticDescriptor FMV0006 = new(
         id: "FMV0006",
@@ -58,7 +69,8 @@ public static class Diagnostics
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A quantifier's bound variable is double-bound, of a non-admitted declared type, or untypable from its uses.");
+        description: "A quantifier's bound variable is double-bound, of a non-admitted declared type, or untypable from its uses.",
+        helpLinkUri: HelpLink("FMV0006"));
 
     public static readonly DiagnosticDescriptor FMV0007 = new(
         id: "FMV0007",
@@ -67,7 +79,8 @@ public static class Diagnostics
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "An index read's target is not an indexable collection, or its index is not an int.");
+        description: "An index read's target is not an indexable collection, or its index is not an int.",
+        helpLinkUri: HelpLink("FMV0007"));
 
     public static readonly DiagnosticDescriptor FMV0008 = new(
         id: "FMV0008",
@@ -76,5 +89,6 @@ public static class Diagnostics
         category: Category,
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "A type name in a predicate matches more than one type, so which one it means cannot be decided.");
+        description: "A type name in a predicate matches more than one type, so which one it means cannot be decided.",
+        helpLinkUri: HelpLink("FMV0008"));
 }
