@@ -1,0 +1,16 @@
+# Only the sources go into the test image: build output, local packages and IDE state from the
+# host would hide a build that does not work from a clean checkout.
+**/bin/
+**/obj/
+**/[Tt]est[Rr]esults/
+.packages/
+.vs/
+.idea/
+.git/
+.github/
+.claude/
+.superpowers/
+graphify-out/
+**/*.user
+Dockerfile
+.dockerignore
