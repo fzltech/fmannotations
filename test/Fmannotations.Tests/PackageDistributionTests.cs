@@ -48,8 +48,10 @@ public class PackageDistributionTests
         {
             var projectPath = Path.Combine(Root, "src", "Fmverify.Annotations", "Fmverify.Annotations.csproj");
             var outputDir = Path.Combine(Root, "out");
+            // -nodeReuse:false: reused MSBuild worker nodes outlive the pack and inherit the
+            // redirected stdout, so ReadToEnd below would wait on them forever.
             var psi = new System.Diagnostics.ProcessStartInfo(
-                "dotnet", $"pack \"{projectPath}\" -c Release -o \"{outputDir}\" {extraArguments}")
+                "dotnet", $"pack \"{projectPath}\" -c Release -o \"{outputDir}\" -nodeReuse:false {extraArguments}")
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
