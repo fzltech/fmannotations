@@ -202,4 +202,90 @@ public class PredicateSemanticAnalyzerTests
 
         Assert.Empty(diagnostics);
     }
+
+    [Theory]
+    [InlineData("Invariant", "Balance >= -100")]
+    [InlineData("Measure", "-Debt")]
+    [InlineData("Invariant", "Balance == -2147483648")]
+    [InlineData("Measure", "-State")]
+    [InlineData("Invariant", "-State < -Debt")]
+    [InlineData("Invariant", "Items[-Debt + 1] > -1")]
+    [InlineData("Invariant", "forall i: int :: 0 <= i && i < 3 ==> -Items[i] <= 0")]
+    public async Task UnaryMinus_OnIntOrEnum_Emits_NoDiagnostics(string attribute, string predicate)
+    {
+        var source = $$"""
+            using Fmverify.Annotations;
+
+            public enum Level { Low, High }
+
+            [{{attribute}}("{{predicate}}")]
+            public class Account
+            {
+                public int Balance;
+                public int Debt;
+                public Level State;
+                public int[] Items = null!;
+            }
+            """;
+
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(source);
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public async Task UnaryMinus_OnBool_Emits_FMV0004_AtTheOperand()
+    {
+        var source = """
+            using Fmverify.Annotations;
+
+            [Invariant("-true == 0")]
+            public class Account { }
+            """;
+
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(source);
+
+        var diag = Assert.Single(diagnostics);
+        Assert.Equal("FMV0004", diag.Id);
+        Assert.Equal("Predicate expression evaluates to 'bool', but [Invariant] requires 'int'", diag.GetMessage());
+        var span = diag.Location.SourceSpan;
+        Assert.StartsWith("true", diag.Location.SourceTree!.ToString().Substring(span.Start));
+    }
+
+    [Fact]
+    public async Task UnaryMinus_Result_IsInt()
+    {
+        var source = """
+            using Fmverify.Annotations;
+
+            [Invariant("-Debt")]
+            public class Account { public int Debt; }
+            """;
+
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(source);
+
+        var diag = Assert.Single(diagnostics);
+        Assert.Equal("FMV0004", diag.Id);
+        Assert.Equal("Predicate expression evaluates to 'int', but [Invariant] requires 'bool'", diag.GetMessage());
+    }
+
+    [Fact]
+    public async Task UnaryMinus_StaticCallOperand_IsStillContractChecked_InRequires()
+    {
+        var source = """
+            using Fmverify.Annotations;
+
+            public static class Limits { public static int Max(int n) => n; }
+
+            public class Account
+            {
+                [Requires("-Limits.Max(1) < 0")]
+                public void Withdraw() { }
+            }
+            """;
+
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(source);
+
+        Assert.Equal("FMV0005", Assert.Single(diagnostics).Id);
+    }
 }

@@ -64,7 +64,7 @@ public class GrammarDocumentationTests
         var predicates = ValidExamples().Select(e => e.Predicate).ToList();
 
         Assert.True(predicates.Count >= 10, $"Only {predicates.Count} examples were found in docs/grammar.md.");
-        foreach (var construct in new[] { "old(", "int.MaxValue", " in ", "all(", "any(", "forall ", "exists ", "==>", "[" })
+        foreach (var construct in new[] { "old(", "int.MaxValue", "-1", " in ", "all(", "any(", "forall ", "exists ", "==>", "[" })
             Assert.Contains(predicates, p => p.Contains(construct));
     }
 
@@ -145,7 +145,6 @@ public class GrammarDocumentationTests
     }
 
     [Theory]
-    [InlineData("-1 < Count")]               // no unary minus
     [InlineData("0 < Count < 10")]           // comparisons do not chain
     [InlineData("Count * 2 > 0")]            // no multiplication
     [InlineData("Count < 2147483648")]       // literals are ints

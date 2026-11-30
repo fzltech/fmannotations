@@ -147,4 +147,90 @@ public class PredicateParserTests
         Assert.NotNull(error);
         Assert.Equal(expectedPos, error.Position);
     }
+
+    [Theory]
+    [InlineData("Balance >= -100")]
+    [InlineData("-Debt")]
+    [InlineData("x == -2147483648")]
+    [InlineData("x == - 5")]
+    [InlineData("a - -1 > 0")]
+    [InlineData("--x")]
+    [InlineData("-(a + b)")]
+    [InlineData("-xs[i] > 0")]
+    [InlineData("-f(x) < 0")]
+    [InlineData("-int.MaxValue == int.MinValue + 1")]
+    [InlineData("xs[-1 + i] > 0")]
+    public void Unary_minus_parses(string expr)
+    {
+        var ok = PredicateParser.TryParse(expr, out var root, out var error);
+        Assert.True(ok, error?.Message);
+        Assert.NotNull(root);
+    }
+
+    [Theory]
+    [InlineData("-100", -100)]
+    [InlineData("- 7", -7)]
+    [InlineData("-0", 0)]
+    [InlineData("-2147483648", int.MinValue)]
+    public void Negated_integer_literal_folds_into_a_literal(string expr, int expected)
+    {
+        Assert.True(PredicateParser.TryParse(expr, out var root, out var error), error?.Message);
+        var literal = Assert.IsType<PredicateNode.IntLiteral>(root);
+        Assert.Equal(expected, literal.Value);
+        Assert.Equal(0, literal.Position);
+    }
+
+    [Fact]
+    public void Negated_member_is_a_negate_node_at_the_minus()
+    {
+        Assert.True(PredicateParser.TryParse("  -Debt", out var root, out var error), error?.Message);
+        var negate = Assert.IsType<PredicateNode.Negate>(root);
+        Assert.Equal(2, negate.Position);
+        Assert.Equal("Debt", Assert.IsType<PredicateNode.Member>(negate.Operand).Shown);
+    }
+
+    [Fact]
+    public void Unary_minus_binds_tighter_than_binary_minus_and_looser_than_postfix()
+    {
+        Assert.True(PredicateParser.TryParse("-a - b", out var root, out _));
+        var minus = Assert.IsType<PredicateNode.Binary>(root);
+        Assert.Equal("-", minus.Op);
+        Assert.IsType<PredicateNode.Negate>(minus.Left);
+        Assert.IsType<PredicateNode.Member>(minus.Right);
+
+        Assert.True(PredicateParser.TryParse("-xs[i]", out var indexed, out _));
+        Assert.IsType<PredicateNode.Index>(Assert.IsType<PredicateNode.Negate>(indexed).Operand);
+    }
+
+    [Fact]
+    public void Literal_followed_by_postfix_is_not_folded()
+    {
+        // `-1.Foo` reads as `-(1.Foo)`: postfix binds tighter, so the minus is not part of the literal.
+        Assert.True(PredicateParser.TryParse("-1.Foo", out var root, out var error), error?.Message);
+        var negate = Assert.IsType<PredicateNode.Negate>(root);
+        Assert.IsType<PredicateNode.MemberAccess>(negate.Operand);
+    }
+
+    [Fact]
+    public void Old_under_unary_minus_is_found()
+    {
+        Assert.True(PredicateParser.TryParse("Count == -old(Count)", out var root, out _));
+        Assert.True(PredicateParser.UsesOldIn(root!));
+        Assert.Single(PredicateParser.FindOldNodes(root!));
+
+        Assert.False(PredicateParser.TryParse("forall i :: xs[i] > -old(Count)", out _, out var error));
+        Assert.Equal(21, error!.Position);
+    }
+
+    [Theory]
+    [InlineData("x == 2147483648", 5)]       // only the negated form fits in an int
+    [InlineData("x - 2147483648 > 0", 4)]
+    [InlineData("x == -2147483649", 6)]
+    [InlineData("x == -", 6)]
+    [InlineData("-(2147483648)", 2)]
+    public void Out_of_range_or_incomplete_negation_does_not_parse(string expr, int expectedPos)
+    {
+        Assert.False(PredicateParser.TryParse(expr, out _, out var error));
+        Assert.Equal(expectedPos, error!.Position);
+    }
 }

@@ -34,7 +34,7 @@ conjunction = comparison , { "&&" , comparison } ;
 comparison  = additive , [ comp-op , additive ] ;                (* at most one: not chained *)
 comp-op     = "<" | "<=" | ">" | ">=" | "==" | "!=" | "in" ;
 additive    = unary , { ( "+" | "-" ) , unary } ;
-unary       = "!" , unary | postfix ;
+unary       = ( "!" | "-" ) , unary | postfix ;
 
 postfix     = atom , { member | index | arguments } ;
 member      = "." , identifier ;
@@ -59,7 +59,7 @@ binder-quantifier
             = ( "forall" | "exists" ) , identifier , [ ":" , path ] , "::" , implication ;
 
 identifier  = ( letter | "_" ) , { letter | digit | "_" } ;      (* not a keyword *)
-integer     = digit , { digit } ;                                (* fits in an int *)
+integer     = digit , { digit } ;          (* fits in an int; 2147483648 only after "-" *)
 keyword     = "true" | "false" | "old" | "all" | "any" | "in" | "forall" | "exists" ;
 ```
 
@@ -74,15 +74,15 @@ From loosest to tightest:
 | 3 | `&&` | left |
 | 4 | `<` `<=` `>` `>=` `==` `!=` `in` | none: `a < b < c` does not parse |
 | 5 | `+` `-` | left |
-| 6 | `!` (prefix) | right |
+| 6 | `!` `-` (prefix) | right |
 | 7 | `.` member, `[...]` index, `(...)` call (postfix) | left |
 
 ### What the grammar leaves out
 
-- **No unary minus.** `-1` does not parse. Write `0 - 1`, or `int.MinValue` for the bound.
 - **No `*`, `/`, `%`, `?:`, casts, string or character literals.** A character outside the
   language is reported where it stands (FMV0001).
-- **Integer literals are `int`.** A literal larger than `int.MaxValue` is a syntax error.
+- **Integer literals are `int`.** A literal larger than `int.MaxValue` is a syntax error, except
+  that `-2147483648` (`int.MinValue`) is accepted when the minus is written directly before it.
 - **A quantifier body reaches as far right as it can.** `forall i: int :: P && Q` quantifies over
   `P && Q`. Parenthesize the quantifier to end it early: `(forall i: int :: P) && Q`.
 
@@ -94,7 +94,7 @@ through with `.`, but only an `int` or a `bool` can be compared, added or combin
 | Construct | Operands | Result |
 |-----------|----------|--------|
 | `!a`, `a && b`, `a \|\| b`, `a ==> b` | `bool` | `bool` |
-| `a + b`, `a - b` | `int` | `int` |
+| `-a`, `a + b`, `a - b` | `int` | `int` |
 | `a < b`, `a <= b`, `a > b`, `a >= b` | `int` | `bool` |
 | `a == b`, `a != b` | both `int` or both `bool` | `bool` |
 | `x in xs` | `x` is `int` or `bool`; `xs` is a collection of that type | `bool` |
@@ -118,6 +118,13 @@ member reads:
 
 ```csharp
 [Invariant("Count < int.MaxValue")]
+```
+
+A minus negates the value after it, so negative literals are written as in C#. `-Retries` and
+`-(Count + 1)` negate an expression; a `bool` operand is FMV0004:
+
+```csharp
+[Invariant("Retries >= -100 && -Retries <= Capacity")]
 ```
 
 ### Member paths
