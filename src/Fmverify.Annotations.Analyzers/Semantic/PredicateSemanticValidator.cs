@@ -247,19 +247,23 @@ public static class PredicateSemanticValidator
         return false;
     }
 
+    /// <summary>Whether the type has a readable int property of that name, declared on it, a base
+    /// type, or an interface it implements. Inherited members count: a non-generic <c>IList</c>
+    /// declares its indexer but takes <c>Count</c> from <c>ICollection</c>.</summary>
     private static bool HasIntProperty(ITypeSymbol type, string name)
     {
-        foreach (var member in type.GetMembers(name))
+        for (var current = type; current != null; current = current.BaseType)
         {
-            if (member is IPropertySymbol property && property.GetMethod != null &&
-                property.Type.SpecialType == SpecialType.System_Int32)
-            {
-                return true;
-            }
+            if (DeclaresIntProperty(current, name)) return true;
         }
 
-        return false;
+        return type.AllInterfaces.Any(iface => DeclaresIntProperty(iface, name));
     }
+
+    private static bool DeclaresIntProperty(ITypeSymbol type, string name) =>
+        type.GetMembers(name).Any(member =>
+            member is IPropertySymbol property && property.GetMethod != null &&
+            property.Type.SpecialType == SpecialType.System_Int32);
 
     /// <summary>Whether the body uses the binder inside an index expression — bare (<c>xs[i]</c>)
     /// or compound (<c>xs[i + 1]</c>), including reads reached through another read
