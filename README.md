@@ -81,6 +81,24 @@ bash pack-annotations.sh      # Linux / macOS
 pwsh pack-annotations.ps1     # Windows
 ```
 
+## Testing on Linux
+
+The `Dockerfile` builds and tests the solution in a clean Linux container. Only the sources go in
+(see `.dockerignore`), it needs nothing but the .NET 10 SDK image, and it runs as an unprivileged
+user:
+
+```bash
+docker build -t fmannotations-test .
+docker run --rm fmannotations-test
+
+# Alpine (musl) instead of Debian (glibc)
+docker build --build-arg SDK_TAG=10.0-alpine -t fmannotations-test:alpine .
+docker run --rm fmannotations-test:alpine
+```
+
+The build fails on any compiler or analyzer warning. The tests run when the container starts, so a
+failing test shows up as a failed `docker run`.
+
 ## License
 
 MIT — see [`LICENSE`](https://github.com/fzltech/fmannotations/blob/main/LICENSE).
