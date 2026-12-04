@@ -52,7 +52,7 @@ atom        = integer
 
 int-bound   = "int" , "." , ( "MaxValue" | "MinValue" ) ;
 path        = identifier , { "." , identifier } ;
-old         = "old" , "(" , identifier , ")" ;
+old         = "old" , "(" , implication , ")" ;     (* no old inside *)
 collection-quantifier
             = ( "all" | "any" ) , "(" , path , "," , implication , ")" ;
 binder-quantifier
@@ -152,15 +152,28 @@ When two enums in the compilation share the name, the reference is refused rathe
 
 ### `old(...)`
 
-`old(Name)` is the value the member `Name` had when the seam was entered. It takes exactly one
-member name, not a path or an expression:
+`old(e)` is the value the expression `e` had when the seam was entered. `e` is any expression:
+a member, a member path, arithmetic, an index read, a call or a quantifier.
 
 ```csharp
 [Ensures("Count == old(Count) - 1")]
 ```
 
-It is permitted in `[Ensures]` only (FMV0002 elsewhere), and never inside a quantifier body
-(FMV0001), because an element the run produced has no earlier value to name.
+```csharp
+[Ensures("Queue.Count == old(Queue.Count) + 1")]
+```
+
+The whole value is captured at entry. `old(Queue.Count)` is the count when the seam was entered,
+even if the call replaces `Queue` with a different object. Postfix operators written after the
+parenthesis act on the entry value, so `old(Queue).Count` reads `Count` on the entry-time `Queue`
+object after the call. That differs from `old(Queue.Count)` when the call changes that object in
+place. Write the form you mean.
+
+`old(...)` has the type of its operand. It is permitted in `[Ensures]` only (FMV0002 elsewhere).
+It cannot be nested, since everything inside it is already an entry value, and it cannot be used
+inside a quantifier body, because an element the run produced has no earlier value to name. Both
+are syntax errors (FMV0001). A quantifier *inside* `old(...)` is fine:
+`old(forall i: int :: xs[i] > 0)` is whether the property held at entry.
 
 ### Calls
 

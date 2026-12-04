@@ -381,15 +381,23 @@ public sealed class PredicateParser
                 return new PredicateNode.Member(ParsePath(), token.Position);
 
             case TokenKind.Old:
+            {
                 _at++;
                 Expect(TokenKind.LParen, "(");
-                var name = Current;
-                if (name.Kind != TokenKind.Identifier)
+                var operand = ParseImply();
+
+                // Every value inside old(...) is already an entry-time value, so a second old has
+                // nothing earlier to name. Refused at the inner old, the thing to delete.
+                var nested = FindOldNodes(operand).FirstOrDefault();
+                if (nested != null)
                     throw new PredicateSyntaxException(
-                        $"old(...) takes one member name, and got '{name.Text}' at {name.Position}.", name.Position);
-                _at++;
+                        "old(...) cannot be used inside another old(...): everything inside it is " +
+                        "already read when the seam is entered.", nested.Position);
+
+                var end = Current.Position + 1;
                 Expect(TokenKind.RParen, ")");
-                return new PredicateNode.Old(name.Text, token.Position);
+                return new PredicateNode.Old(operand, token.Position, end);
+            }
 
             case TokenKind.All:
             case TokenKind.Any:

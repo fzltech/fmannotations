@@ -86,8 +86,8 @@ public sealed class PredicateExpressionAnalyzer : DiagnosticAnalyzer
                 context.ReportDiagnostic(Diagnostic.Create(
                     Diagnostics.FMV0002,
                     PredicateLocation.Get(
-                        attributeSyntax, firstArg, oldNode.Position, OldCallLength(exprText, oldNode.Position)),
-                    oldNode.Name,
+                        attributeSyntax, firstArg, oldNode.Position, oldNode.End - oldNode.Position),
+                    OldOperandText(exprText, oldNode),
                     attrShortName));
             }
             return;
@@ -138,12 +138,12 @@ public sealed class PredicateExpressionAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// The length of the <c>old(...)</c> call that starts at <paramref name="position"/>, through
-    /// its closing parenthesis. The parser only admits <c>old(Name)</c>, so the first ')' closes it.
+    /// The operand of an <c>old(...)</c> call as the user wrote it, between its parentheses, so
+    /// FMV0002 quotes <c>old(Queue.Count)</c> rather than a reconstruction of it.
     /// </summary>
-    private static int OldCallLength(string exprText, int position)
+    private static string OldOperandText(string exprText, PredicateNode.Old oldNode)
     {
-        var close = exprText.IndexOf(')', position);
-        return close >= 0 ? close - position + 1 : "old".Length;
+        var open = exprText.IndexOf('(', oldNode.Position);
+        return exprText.Substring(open + 1, oldNode.End - 1 - (open + 1)).Trim();
     }
 }
