@@ -288,4 +288,61 @@ public class PredicateSemanticAnalyzerTests
 
         Assert.Equal("FMV0005", Assert.Single(diagnostics).Id);
     }
+
+    [Theory]
+    [InlineData("Queue.Count == old(Queue.Count) + 1")]
+    [InlineData("old(Count + 1) == Count")]
+    [InlineData("old(Items[0]) == Items[0]")]
+    public async Task Old_OfAnyExpression_InEnsures_Emits_NoDiagnostics(string predicate)
+    {
+        var source = $$"""
+            using Fmverify.Annotations;
+
+            public class Account
+            {
+                [Ensures("{{predicate}}")]
+                public void Withdraw() { }
+            }
+            """;
+
+        Assert.Empty(await AnalyzerTestHelper.GetDiagnosticsAsync(source));
+    }
+
+    [Fact]
+    public async Task Old_StaticCallOperand_IsStillContractChecked_InEnsures()
+    {
+        var source = """
+            using Fmverify.Annotations;
+
+            public static class Limits { public static int Max(int n) => n; }
+
+            public class Account
+            {
+                [Ensures("old(Limits.Max(1)) < 0")]
+                public void Withdraw() { }
+            }
+            """;
+
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(source);
+
+        Assert.Equal("FMV0005", Assert.Single(diagnostics).Id);
+    }
+
+    [Fact]
+    public async Task Old_BinderInsideOld_IsStillScopeChecked()
+    {
+        var source = """
+            using Fmverify.Annotations;
+
+            public class Account
+            {
+                [Ensures("old(forall i: int :: forall i: int :: Items[i] > 0)")]
+                public void Withdraw() { }
+            }
+            """;
+
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(source);
+
+        Assert.Equal("FMV0006", Assert.Single(diagnostics).Id);
+    }
 }

@@ -100,16 +100,25 @@ public abstract class PredicateNode
         public int Position { get; }
     }
 
+    /// <summary>
+    /// <c>old(Operand)</c>: the value <see cref="Operand"/> had when the seam was entered. The
+    /// operand is any expression, and the whole value is captured at entry, so
+    /// <c>old(Queue.Count)</c> is the entry-time count even when the call replaces <c>Queue</c>.
+    /// <see cref="End"/> is the offset just past the closing parenthesis, so a diagnostic can
+    /// underline, and quote, the call as written.
+    /// </summary>
     public sealed class Old : PredicateNode
     {
-        public Old(string name, int position)
+        public Old(PredicateNode operand, int position, int end)
         {
-            Name = name;
+            Operand = operand;
             Position = position;
+            End = end;
         }
 
-        public string Name { get; }
+        public PredicateNode Operand { get; }
         public int Position { get; }
+        public int End { get; }
     }
 
     public sealed class Not : PredicateNode

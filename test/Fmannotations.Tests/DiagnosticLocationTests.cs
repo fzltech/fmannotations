@@ -118,4 +118,26 @@ public class DiagnosticLocationTests
         Assert.Equal("FMV0002", diag.Id);
         Assert.Equal("old(Count)", Underlined(diag));
     }
+
+    [Fact]
+    public async Task Misplaced_old_of_an_expression_underlines_the_whole_call()
+    {
+        var source = """
+            using Fmverify.Annotations;
+
+            public class TestClass
+            {
+                [Requires("old(Queue.Count + (1)) > 0")]
+                public void Step() { }
+            }
+            """;
+
+        var diag = Assert.Single(await AnalyzerTestHelper.GetDiagnosticsAsync(source));
+
+        Assert.Equal("FMV0002", diag.Id);
+        Assert.Equal("old(Queue.Count + (1))", Underlined(diag));
+        Assert.Equal(
+            "old(Queue.Count + (1)) cannot be used in [Requires]; old(...) is only permitted in [Ensures]",
+            diag.GetMessage());
+    }
 }

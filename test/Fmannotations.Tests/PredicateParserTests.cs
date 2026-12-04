@@ -24,6 +24,7 @@ public class PredicateParserTests
     [Theory]
     [InlineData("Count >=", 8)]
     [InlineData("old()", 4)]
+    [InlineData("old(Count", 9)]
     [InlineData("all(Items)", 9)]
     public void Invalid_expressions_return_error_and_position(string expr, int expectedPos)
     {
@@ -232,5 +233,61 @@ public class PredicateParserTests
     {
         Assert.False(PredicateParser.TryParse(expr, out _, out var error));
         Assert.Equal(expectedPos, error!.Position);
+    }
+
+    [Theory]
+    [InlineData("Queue.Count == old(Queue.Count) + 1")]
+    [InlineData("old(Count + 1) == Count")]
+    [InlineData("old(xs[i]) == xs[i]")]
+    [InlineData("old(Items.First()) == Items.First()")]
+    [InlineData("old(-Balance) > 0")]
+    [InlineData("old(Done) ==> Done")]
+    [InlineData("old(forall i: int :: xs[i] > 0) ==> Count > 0")]
+    [InlineData("old(all(Items, Active)) == all(Items, Active)")]
+    [InlineData("old(Id in Ids)")]
+    public void Old_takes_any_expression(string expr)
+    {
+        Assert.True(PredicateParser.TryParse(expr, out var root, out var error), error?.Message);
+        Assert.Single(PredicateParser.FindOldNodes(root!));
+    }
+
+    [Fact]
+    public void Old_wraps_the_whole_member_path()
+    {
+        const string expr = "Queue.Count == old(Queue.Count) + 1";
+        Assert.True(PredicateParser.TryParse(expr, out var root, out _));
+
+        var plus = Assert.IsType<PredicateNode.Binary>(Assert.IsType<PredicateNode.Binary>(root).Right);
+        var old = Assert.IsType<PredicateNode.Old>(plus.Left);
+        Assert.Equal(new[] { "Queue", "Count" }, Assert.IsType<PredicateNode.Member>(old.Operand).Path);
+        Assert.Equal(15, old.Position);
+        Assert.Equal("old(Queue.Count)", expr.Substring(old.Position, old.End - old.Position));
+    }
+
+    [Fact]
+    public void Postfix_after_old_applies_to_the_entry_value()
+    {
+        // old(Queue).Count reads Count on the entry-time Queue, a different thing from
+        // old(Queue.Count) when the call mutates Queue in place.
+        Assert.True(PredicateParser.TryParse("old(Queue).Count == 0", out var root, out _));
+        var access = Assert.IsType<PredicateNode.MemberAccess>(Assert.IsType<PredicateNode.Binary>(root).Left);
+        Assert.IsType<PredicateNode.Old>(access.Target);
+    }
+
+    [Theory]
+    [InlineData("old(old(Count)) == 0", 4)]
+    [InlineData("old(Count + old(Count)) == 0", 12)]
+    [InlineData("old(f(old(x))) == 0", 6)]
+    public void Old_inside_old_is_refused_at_the_inner_old(string expr, int expectedPos)
+    {
+        Assert.False(PredicateParser.TryParse(expr, out _, out var error));
+        Assert.Equal(expectedPos, error!.Position);
+    }
+
+    [Fact]
+    public void Old_with_an_expression_is_still_refused_inside_a_binder()
+    {
+        Assert.False(PredicateParser.TryParse("forall i: int :: xs[i] > old(xs[i])", out _, out var error));
+        Assert.Equal(25, error!.Position);
     }
 }

@@ -148,7 +148,7 @@ public class GrammarDocumentationTests
     [InlineData("0 < Count < 10")]           // comparisons do not chain
     [InlineData("Count * 2 > 0")]            // no multiplication
     [InlineData("Count < 2147483648")]       // literals are ints
-    [InlineData("old(Head.Value) > 0")]      // old takes one member name
+    [InlineData("old(old(Count)) > 0")]      // old does not nest
     [InlineData("all(Items, old(Count) > 0)")]
     [InlineData("forall i: int :: Items[i] > old(Count)")]
     [InlineData("Next()[0] > 0")]            // a call result cannot be indexed

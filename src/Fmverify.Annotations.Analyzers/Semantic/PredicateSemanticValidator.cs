@@ -125,6 +125,10 @@ public static class PredicateSemanticValidator
                     Walk(negate.Operand, scope);
                     return;
 
+                case PredicateNode.Old oldNode:
+                    Walk(oldNode.Operand, scope);
+                    return;
+
                 case PredicateNode.Call call:
                     if (call.Receiver is not null) Walk(call.Receiver, scope);
                     foreach (var argument in call.Arguments) Walk(argument, scope);
@@ -283,6 +287,7 @@ public static class PredicateSemanticValidator
         PredicateNode.Binary binary => IndexReadsBinder(binary.Left, binderName) || IndexReadsBinder(binary.Right, binderName),
         PredicateNode.Not notNode => IndexReadsBinder(notNode.Operand, binderName),
         PredicateNode.Negate negate => IndexReadsBinder(negate.Operand, binderName),
+        PredicateNode.Old oldNode => IndexReadsBinder(oldNode.Operand, binderName),
         PredicateNode.MemberAccess access => IndexReadsBinder(access.Target, binderName),
         PredicateNode.Membership membership => IndexReadsBinder(membership.Element, binderName) ||
                                                IndexReadsBinder(membership.Collection, binderName),
@@ -300,6 +305,7 @@ public static class PredicateSemanticValidator
                                        IndexExpressionReadsBinder(binary.Right, binderName),
         PredicateNode.Not notNode => IndexExpressionReadsBinder(notNode.Operand, binderName),
         PredicateNode.Negate negate => IndexExpressionReadsBinder(negate.Operand, binderName),
+        PredicateNode.Old oldNode => IndexExpressionReadsBinder(oldNode.Operand, binderName),
         PredicateNode.MemberAccess access => IndexExpressionReadsBinder(access.Target, binderName),
         PredicateNode.Index index => IndexExpressionReadsBinder(index.IndexExpression, binderName),
         PredicateNode.Membership membership => IndexExpressionReadsBinder(membership.Element, binderName) ||
@@ -694,22 +700,10 @@ public static class PredicateSemanticValidator
             }
 
             case PredicateNode.Old oldNode:
-            {
-                var sym = ResolveMember(receiverType, oldNode.Name);
-                if (sym == null)
-                {
-                    var pos = FindSegmentPosition(exprText, oldNode.Position, oldNode.Name);
-                    var loc = GetLocation(attributeSyntax, argSyntax, exprText, pos, oldNode.Name.Length);
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        Diagnostics.FMV0003,
-                        loc,
-                        oldNode.Name,
-                        receiverType.Name));
-                    return null;
-                }
-                var t = GetMemberType(sym);
-                return t != null && t.TypeKind == TypeKind.Enum ? compilation.GetSpecialType(SpecialType.System_Int32) : t;
-            }
+                // An entry-time value has the type the operand has now.
+                return EvaluateType(
+                    oldNode.Operand, receiverType, context, attributeSyntax, argSyntax, exprText,
+                    attrShortName, scope);
 
             default:
                 return null;
@@ -943,6 +937,10 @@ public static class PredicateSemanticValidator
 
             case PredicateNode.Negate negate:
                 ValidateStaticCalls(negate.Operand, context, attributeSyntax, argSyntax, exprText);
+                break;
+
+            case PredicateNode.Old oldNode:
+                ValidateStaticCalls(oldNode.Operand, context, attributeSyntax, argSyntax, exprText);
                 break;
 
             case PredicateNode.Binary binary:
