@@ -10,6 +10,9 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,12 +23,28 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # Nothing is tagged, packed or pushed unless the same build and tests as CI pass.
+      - name: Restore
+        run: dotnet restore fmverify.slnx
+
+      - name: Build
+        run: dotnet build fmverify.slnx -c Release --no-restore -warnaserror
+
+      - name: Test
+        run: dotnet test fmverify.slnx -c Release --no-build
+
       - name: Read package version
         id: version
         run: |
           VERSION=$(tr -d '[:space:]' < VERSION)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Package version: $VERSION"
+
+      - name: Prepare local feed
+        run: mkdir -p .packages
+
+      - name: Pack annotations
+        run: bash pack-annotations.sh
 
       - name: Tag release (if missing)
         run: |
@@ -36,12 +55,6 @@ jobs:
             git tag "$TAG"
             git push origin "$TAG"
           fi
-
-      - name: Prepare local feed
-        run: mkdir -p .packages
-
-      - name: Pack annotations
-        run: bash pack-annotations.sh
 
       - name: Push to GitHub Packages
         run: |
