@@ -49,6 +49,7 @@ public sealed class PredicateParser
     {
         PredicateNode.Old => true,
         PredicateNode.Not n => UsesOldIn(n.Operand),
+        PredicateNode.Negate n => UsesOldIn(n.Operand),
         PredicateNode.Binary b => UsesOldIn(b.Left) || UsesOldIn(b.Right),
         PredicateNode.Call c => (c.Receiver is not null && UsesOldIn(c.Receiver)) ||
                                 c.Arguments.Any(UsesOldIn),
@@ -68,6 +69,10 @@ public sealed class PredicateParser
                 yield return o;
                 break;
             case PredicateNode.Not n:
+                foreach (var o in FindOldNodes(n.Operand))
+                    yield return o;
+                break;
+            case PredicateNode.Negate n:
                 foreach (var o in FindOldNodes(n.Operand))
                     yield return o;
                 break;
@@ -154,7 +159,10 @@ public sealed class PredicateParser
                 var start = i;
                 while (i < text.Length && char.IsDigit(text[i])) i++;
                 var digits = text.Substring(start, i - start);
-                if (!int.TryParse(digits, out _))
+
+                // 2147483648 is let through here so a negating minus can fold it into
+                // int.MinValue; the parser refuses it anywhere else, at the same position.
+                if (!int.TryParse(digits, out _) && digits.TrimStart('0') != IntMinMagnitude)
                     throw new PredicateSyntaxException($"'{digits}' is not an int, at {start}.", start);
 
                 tokens.Add(new PredicateToken(TokenKind.Number, digits, start));
@@ -311,14 +319,40 @@ public sealed class PredicateParser
         return node;
     }
 
+    /// <summary>
+    /// The prefix operators <c>!</c> and <c>-</c>, at one precedence level. A minus directly before
+    /// an integer literal that carries no postfix (<c>-1.Foo</c> is <c>-(1.Foo)</c>) folds into a
+    /// negative literal, which is the only place <c>2147483648</c> is accepted.
+    /// </summary>
     private PredicateNode ParseUnary()
     {
-        if (Current.Kind != TokenKind.Bang) return ParsePrimary();
-
         var pos = Current.Position;
-        _at++;
-        return new PredicateNode.Not(ParseUnary(), pos);
+        switch (Current.Kind)
+        {
+            case TokenKind.Bang:
+                _at++;
+                return new PredicateNode.Not(ParseUnary(), pos);
+
+            case TokenKind.Minus when IsFoldableLiteral(_at + 1):
+                var digits = _tokens[_at + 1].Text;
+                _at += 2;
+                return new PredicateNode.IntLiteral((int)-long.Parse(digits), pos);
+
+            case TokenKind.Minus:
+                _at++;
+                return new PredicateNode.Negate(ParseUnary(), pos);
+
+            default:
+                return ParsePrimary();
+        }
     }
+
+    private bool IsFoldableLiteral(int at) =>
+        _tokens[at].Kind == TokenKind.Number &&
+        _tokens[at + 1].Kind is not (TokenKind.Dot or TokenKind.LBracket or TokenKind.LParen);
+
+    /// <summary>The magnitude of <c>int.MinValue</c>, one past <c>int.MaxValue</c>.</summary>
+    private const string IntMinMagnitude = "2147483648";
 
     private PredicateNode ParsePrimary() => ParsePostfix(ParseAtom());
 
@@ -328,8 +362,12 @@ public sealed class PredicateParser
         switch (token.Kind)
         {
             case TokenKind.Number:
+                if (!int.TryParse(token.Text, out var number))
+                    throw new PredicateSyntaxException(
+                        $"'{token.Text}' is not an int, at {token.Position}. Only its negation, " +
+                        $"-{token.Text}, is.", token.Position);
                 _at++;
-                return new PredicateNode.IntLiteral(int.Parse(token.Text), token.Position);
+                return new PredicateNode.IntLiteral(number, token.Position);
 
             case TokenKind.True:
             case TokenKind.False:

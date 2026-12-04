@@ -124,6 +124,24 @@ public abstract class PredicateNode
         public int Position { get; }
     }
 
+    /// <summary>
+    /// Unary minus, <c>-Operand</c>. A minus directly before an integer literal is folded into the
+    /// literal instead (that is how <c>-2147483648</c> fits in an int), so this node only wraps an
+    /// operand that is not a bare literal. It is a node of its own rather than <c>0 - x</c>: the two
+    /// differ for floating point, where <c>-0.0</c> is not <c>0.0 - 0.0</c>.
+    /// </summary>
+    public sealed class Negate : PredicateNode
+    {
+        public Negate(PredicateNode operand, int position)
+        {
+            Operand = operand;
+            Position = position;
+        }
+
+        public PredicateNode Operand { get; }
+        public int Position { get; }
+    }
+
     public sealed class Binary : PredicateNode
     {
         public Binary(string op, PredicateNode left, PredicateNode right, int position)

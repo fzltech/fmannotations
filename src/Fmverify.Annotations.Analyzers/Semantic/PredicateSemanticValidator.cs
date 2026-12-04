@@ -121,6 +121,10 @@ public static class PredicateSemanticValidator
                     Walk(notNode.Operand, scope);
                     return;
 
+                case PredicateNode.Negate negate:
+                    Walk(negate.Operand, scope);
+                    return;
+
                 case PredicateNode.Call call:
                     if (call.Receiver is not null) Walk(call.Receiver, scope);
                     foreach (var argument in call.Arguments) Walk(argument, scope);
@@ -278,6 +282,7 @@ public static class PredicateSemanticValidator
                                      IndexReadsBinder(index.Target, binderName),
         PredicateNode.Binary binary => IndexReadsBinder(binary.Left, binderName) || IndexReadsBinder(binary.Right, binderName),
         PredicateNode.Not notNode => IndexReadsBinder(notNode.Operand, binderName),
+        PredicateNode.Negate negate => IndexReadsBinder(negate.Operand, binderName),
         PredicateNode.MemberAccess access => IndexReadsBinder(access.Target, binderName),
         PredicateNode.Membership membership => IndexReadsBinder(membership.Element, binderName) ||
                                                IndexReadsBinder(membership.Collection, binderName),
@@ -294,6 +299,7 @@ public static class PredicateSemanticValidator
         PredicateNode.Binary binary => IndexExpressionReadsBinder(binary.Left, binderName) ||
                                        IndexExpressionReadsBinder(binary.Right, binderName),
         PredicateNode.Not notNode => IndexExpressionReadsBinder(notNode.Operand, binderName),
+        PredicateNode.Negate negate => IndexExpressionReadsBinder(negate.Operand, binderName),
         PredicateNode.MemberAccess access => IndexExpressionReadsBinder(access.Target, binderName),
         PredicateNode.Index index => IndexExpressionReadsBinder(index.IndexExpression, binderName),
         PredicateNode.Membership membership => IndexExpressionReadsBinder(membership.Element, binderName) ||
@@ -484,6 +490,19 @@ public static class PredicateSemanticValidator
                     return null;
                 }
                 return compilation.GetSpecialType(SpecialType.System_Boolean);
+            }
+
+            case PredicateNode.Negate negate:
+            {
+                // Enums are ints here, as they are for binary arithmetic, and so is the result.
+                var opType = EvaluateType(negate.Operand, receiverType, context, attributeSyntax, argSyntax, exprText, attrShortName, scope);
+                if (opType == null) return null;
+                if (!IsIntOrEnum(opType))
+                {
+                    ReportTypeMismatch(context, attributeSyntax, argSyntax, exprText, GetNodePosition(negate.Operand), opType, attrShortName, "int");
+                    return null;
+                }
+                return compilation.GetSpecialType(SpecialType.System_Int32);
             }
 
             case PredicateNode.Binary binary:
@@ -922,6 +941,10 @@ public static class PredicateSemanticValidator
                 ValidateStaticCalls(not.Operand, context, attributeSyntax, argSyntax, exprText);
                 break;
 
+            case PredicateNode.Negate negate:
+                ValidateStaticCalls(negate.Operand, context, attributeSyntax, argSyntax, exprText);
+                break;
+
             case PredicateNode.Binary binary:
                 ValidateStaticCalls(binary.Left, context, attributeSyntax, argSyntax, exprText);
                 ValidateStaticCalls(binary.Right, context, attributeSyntax, argSyntax, exprText);
@@ -1332,6 +1355,7 @@ public static class PredicateSemanticValidator
         PredicateNode.Call c => c.Position,
         PredicateNode.Old o => o.Position,
         PredicateNode.Not n => n.Position,
+        PredicateNode.Negate n => n.Position,
         PredicateNode.Binary bin => bin.Position,
         PredicateNode.Quantifier q => q.Position,
         PredicateNode.Index i => i.Position,
