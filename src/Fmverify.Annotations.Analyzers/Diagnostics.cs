@@ -91,4 +91,14 @@ public static class Diagnostics
         isEnabledByDefault: true,
         description: "A type name in a predicate matches more than one type, so which one it means cannot be decided.",
         helpLinkUri: HelpLink("FMV0008"));
+
+    public static readonly DiagnosticDescriptor FMV0009 = new(
+        id: "FMV0009",
+        title: "String member not admitted",
+        messageFormat: "'{0}' cannot be read on a string; a predicate compares strings with ordinal == and != and reads only .Length",
+        category: Category,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Only Length may be read on a string in a predicate: its other members depend on culture or are not admitted by the ordinal-only string grammar.",
+        helpLinkUri: HelpLink("FMV0009"));
 }

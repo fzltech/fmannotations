@@ -7,6 +7,7 @@ public enum TokenKind
     True,
     False,
     Null,
+    String,
     Old,
     LParen,
     RParen,

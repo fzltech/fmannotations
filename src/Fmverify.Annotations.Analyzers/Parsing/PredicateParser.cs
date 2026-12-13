@@ -155,6 +155,35 @@ public sealed class PredicateParser
                 continue;
             }
 
+            if (c == '"')
+            {
+                // No escape sequences: the grammar has no use for a quote or backslash inside a
+                // literal yet, and leaving both out keeps the runtime parser's job the same as
+                // this one's. A backslash is refused rather than read literally, so giving it a
+                // meaning later changes no predicate that compiles today.
+                var start = i;
+                i++;
+                while (i < text.Length && text[i] != '"')
+                {
+                    if (text[i] == '\\')
+                        throw new PredicateSyntaxException(
+                            $"a string literal cannot contain a backslash, at {i}: the grammar has " +
+                            "no escape sequences.", i);
+                    if (text[i] is '\n' or '\r')
+                        throw new PredicateSyntaxException(
+                            $"the string literal opened at {start} is not closed on its line.", start);
+                    i++;
+                }
+
+                if (i >= text.Length)
+                    throw new PredicateSyntaxException(
+                        $"the string literal opened at {start} is not closed.", start);
+
+                tokens.Add(new PredicateToken(TokenKind.String, text.Substring(start + 1, i - start - 1), start));
+                i++;
+                continue;
+            }
+
             if (char.IsDigit(c))
             {
                 var start = i;
@@ -425,6 +454,10 @@ public sealed class PredicateParser
             case TokenKind.False:
                 _at++;
                 return new PredicateNode.BoolLiteral(token.Kind == TokenKind.True, token.Position);
+
+            case TokenKind.String:
+                _at++;
+                return new PredicateNode.StringLiteral(token.Text, token.Position);
 
             case TokenKind.Null:
                 _at++;

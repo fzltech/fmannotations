@@ -43,6 +43,22 @@ public abstract class PredicateNode
         public int Position { get; }
     }
 
+    /// <summary>
+    /// A string literal, <c>"open"</c>. <see cref="Value"/> is the text between the quotes; the
+    /// grammar has no escape sequences, so it is exactly what was written.
+    /// </summary>
+    public sealed class StringLiteral : PredicateNode
+    {
+        public StringLiteral(string value, int position)
+        {
+            Value = value;
+            Position = position;
+        }
+
+        public string Value { get; }
+        public int Position { get; }
+    }
+
     public sealed class Member : PredicateNode
     {
         public Member(IReadOnlyList<string> path, int position)

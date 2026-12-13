@@ -45,7 +45,7 @@ The strings in `[Requires]`, `[Ensures]`, `[Invariant]` and `[Measure]` are writ
 - `lib/net8.0/Fmverify.Annotations.dll`
 - `lib/net9.0/Fmverify.Annotations.dll`
 - `lib/net10.0/Fmverify.Annotations.dll`
-- `analyzers/dotnet/cs/Fmverify.Annotations.Analyzers.dll` — the Roslyn predicate analyzer (`FMV0001`–`FMV0008`), included only in the package (not in the source copy). Each diagnostic ID links from the IDE to its page under [`docs/diagnostics/`](https://github.com/fzltech/fmannotations/blob/main/docs/diagnostics/README.md).
+- `analyzers/dotnet/cs/Fmverify.Annotations.Analyzers.dll` — the Roslyn predicate analyzer (`FMV0001`–`FMV0009`), included only in the package (not in the source copy). Each diagnostic ID links from the IDE to its page under [`docs/diagnostics/`](https://github.com/fzltech/fmannotations/blob/main/docs/diagnostics/README.md).
 
 When you add a diagnostic or change its severity, record it in `src/Fmverify.Annotations.Analyzers/AnalyzerReleases.Unshipped.md` (the build warns with RS2000–RS2008 otherwise), add its `docs/diagnostics/<ID>.md` page, and move the Unshipped entries into `AnalyzerReleases.Shipped.md` under the new version when releasing.
 
@@ -53,7 +53,7 @@ When you add a diagnostic or change its severity, record it in `src/Fmverify.Ann
 
 This repository's `VERSION` file is the single home for the published package version. The release workflow bumps it on semantic-version-labeled merges to `main`.
 
-The annotation allowance's own version (`Allowance.Version`, currently `2026.12.2`) lives in `src/Fmverify.Annotations/Annotations.cs` and is compared by fmverify's generated conformance checker on every gate run. Bump it whenever an attribute's shape or semantics change.
+The annotation allowance's own version (`Allowance.Version`, currently `2026.12.3`) lives in `src/Fmverify.Annotations/Annotations.cs` and is compared by fmverify's generated conformance checker on every gate run. Bump it whenever an attribute's shape or semantics change.
 
 ## Relationship to fmverify
 

@@ -14,6 +14,7 @@ The predicate language itself is described in the [grammar reference](../grammar
 | [FMV0006](FMV0006.md) | Bound variable problem | 0.5.0 |
 | [FMV0007](FMV0007.md) | Indexer read problem | 0.5.0 |
 | [FMV0008](FMV0008.md) | Ambiguous type name | unreleased |
+| [FMV0009](FMV0009.md) | String member not admitted | unreleased |
 
 Which rule shipped in which version, and any later change to a rule's severity, is recorded in
 [`AnalyzerReleases.Shipped.md`](../../src/Fmverify.Annotations.Analyzers/AnalyzerReleases.Shipped.md)
