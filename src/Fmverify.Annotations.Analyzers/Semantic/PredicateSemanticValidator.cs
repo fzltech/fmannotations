@@ -511,6 +511,24 @@ public static class PredicateSemanticValidator
                 return compilation.GetSpecialType(SpecialType.System_Int32);
             }
 
+            case PredicateNode.Binary { Op: "==" or "!=" } nullTest
+                when nullTest.Left is PredicateNode.NullLiteral || nullTest.Right is PredicateNode.NullLiteral:
+            {
+                // The parser guarantees exactly one side is null. The other must be able to be.
+                var operand = nullTest.Left is PredicateNode.NullLiteral ? nullTest.Right : nullTest.Left;
+                var operandType = EvaluateType(operand, receiverType, context, attributeSyntax, argSyntax, exprText, attrShortName, scope);
+                if (operandType == null)
+                    return null;
+
+                if (!CanBeNull(operandType))
+                {
+                    ReportTypeMismatch(context, attributeSyntax, argSyntax, exprText, GetNodePosition(operand), operandType, attrShortName, "a reference or nullable type");
+                    return null;
+                }
+
+                return compilation.GetSpecialType(SpecialType.System_Boolean);
+            }
+
             case PredicateNode.Binary binary:
             {
                 var leftType = EvaluateType(binary.Left, receiverType, context, attributeSyntax, argSyntax, exprText, attrShortName, scope);
@@ -1251,6 +1269,17 @@ public static class PredicateSemanticValidator
         _ => null,
     };
 
+    /// <summary>
+    /// Whether <c>== null</c> means something for a value of this type: a reference type, a
+    /// <c>Nullable&lt;T&gt;</c>, or a type parameter not constrained to a value type, which is the
+    /// set C# itself accepts. An enum-typed member arrives here as <c>int</c> and is refused, as
+    /// a plain <c>int</c> is.
+    /// </summary>
+    private static bool CanBeNull(ITypeSymbol type) =>
+        type.IsReferenceType ||
+        type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ||
+        type is ITypeParameterSymbol { HasValueTypeConstraint: false, HasUnmanagedTypeConstraint: false };
+
     private static bool IsIntOrEnum(ITypeSymbol type)
     {
         return type.SpecialType == SpecialType.System_Int32 || type.TypeKind == TypeKind.Enum;
@@ -1347,6 +1376,7 @@ public static class PredicateSemanticValidator
     {
         PredicateNode.IntLiteral i => i.Position,
         PredicateNode.BoolLiteral b => b.Position,
+        PredicateNode.NullLiteral n => n.Position,
         PredicateNode.Member m => m.Position,
         PredicateNode.MemberAccess a => a.Position,
         PredicateNode.Membership m => m.Position,
