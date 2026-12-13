@@ -53,7 +53,7 @@ When you add a diagnostic or change its severity, record it in `src/Fmverify.Ann
 
 This repository's `VERSION` file is the single home for the published package version. The release workflow bumps it on semantic-version-labeled merges to `main`.
 
-The annotation allowance's own version (`Allowance.Version`, currently `2026.09.2`) lives in `src/Fmverify.Annotations/Annotations.cs` and is compared by fmverify's generated conformance checker on every gate run. Bump it whenever an attribute's shape or semantics change.
+The annotation allowance's own version (`Allowance.Version`, currently `2026.12.1`) lives in `src/Fmverify.Annotations/Annotations.cs` and is compared by fmverify's generated conformance checker on every gate run. Bump it whenever an attribute's shape or semantics change.
 
 ## Relationship to fmverify
 
