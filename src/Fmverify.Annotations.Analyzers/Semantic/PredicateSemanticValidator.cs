@@ -721,12 +721,26 @@ public static class PredicateSemanticValidator
         var compilation = context.SemanticModel.Compilation;
         var path = member.Path;
 
+        // A member the receiver has wins over an enum of the same name.
+        var head = path.Count >= 2 ? ResolveMember(receiverType, path[0]) : null;
+
+        // `State.Ringing` where `State` is a member typed by a type parameter, as on a generic
+        // `StateMachine<TState, TTrigger>`: the enum is only known once the parameter is closed, so
+        // the gate resolves it through the closed argument and the analyzer cannot. Defer rather
+        // than refuse a predicate the runtime accepts.
+        if (path.Count == 2 && head != null &&
+            GetMemberType(head) is ITypeParameterSymbol typeParameter &&
+            ResolveMember(typeParameter, path[1]) == null)
+        {
+            return null;
+        }
+
         // Check if the path is an enum member (e.g. TaskState.Done)
         // Only if receiver does NOT have path[0] as a member
-        if (path.Count >= 2 && ResolveMember(receiverType, path[0]) == null)
+        if (path.Count >= 2 && head == null)
         {
             var enumTypeName = string.Join(".", path.Take(path.Count - 1));
-            var enumCandidates = FindEnumTypes(compilation, enumTypeName);
+            var enumCandidates = FindEnumTypes(compilation, receiverType, enumTypeName);
             if (enumCandidates.Count > 1)
             {
                 // Picking one would be a coin flip by namespace order — the same rule FindType
@@ -1294,46 +1308,146 @@ public static class PredicateSemanticValidator
     }
 
     /// <summary>
-    /// Every enum in the annotated compilation whose simple or display name is
-    /// <paramref name="typeName"/>. The caller refuses more than one: ambiguity is the reader's
-    /// to resolve by qualifying the name, never the analyzer's to settle by namespace order.
+    /// Every enum the predicate can name as <paramref name="typeName"/>. The caller refuses more
+    /// than one: ambiguity is the reader's to resolve by qualifying the name, never the analyzer's
+    /// to settle by namespace order.
+    ///
+    /// <para><b>Where it looks.</b> In the annotated assembly, and among the closed generic
+    /// arguments of the receiver, its containing types and its base types, recursively — so
+    /// <c>class Phone : StateMachine&lt;CallState, Trigger&gt;</c> can name <c>CallState.Ringing</c>
+    /// even when <c>CallState</c> lives in another assembly. Only the argument types themselves are
+    /// candidates, never the rest of their assembly: a <c>List&lt;int&gt;</c> does not make every
+    /// enum in the core library nameable. Any other enum from a referenced assembly would resolve
+    /// here but not at gate time, so it is not looked for. The runtime evaluator in fmverify follows
+    /// the same rule.</para>
+    ///
+    /// <para><b>How it matches.</b> The written name matches an enum when it equals a whole-segment
+    /// suffix of the enum's qualified name, with nested types joined by <c>.</c>: <c>State</c>,
+    /// <c>PhoneCall.State</c> and <c>MyApp.PhoneCall.State</c> all name
+    /// <c>MyApp.PhoneCall.State</c>. A qualified name that matches some enum's full name exactly
+    /// picks that enum over the suffix matches, so a full name is always a way out of
+    /// ambiguity.</para>
     /// </summary>
-    private static List<INamedTypeSymbol> FindEnumTypes(Compilation compilation, string typeName)
+    private static List<INamedTypeSymbol> FindEnumTypes(
+        Compilation compilation, ITypeSymbol receiverType, string typeName)
     {
+        var written = typeName.Split('.');
         var candidates = new List<INamedTypeSymbol>();
-        FindEnumTypesInNamespace(compilation.Assembly.GlobalNamespace, typeName, candidates);
+        FindEnumTypesInNamespace(compilation.Assembly.GlobalNamespace, written, candidates);
 
-        // The same assembly rule as a static type: the runtime looks in the receiver's assembly,
-        // and an enum from a referenced assembly would resolve here but not at gate time.
+        foreach (var argument in ClosedGenericArguments(receiverType))
+        {
+            if (argument is INamedTypeSymbol { TypeKind: TypeKind.Enum } named &&
+                NameMatches(named, written) &&
+                !candidates.Contains(named, SymbolEqualityComparer.Default))
+            {
+                candidates.Add(named);
+            }
+        }
+
+        if (written.Length > 1)
+        {
+            var exact = candidates.Where(candidate => QualifiedName(candidate).SequenceEqual(written)).ToList();
+            if (exact.Count > 0) return exact;
+        }
+
         return candidates;
     }
 
-    private static void FindEnumTypesInNamespace(INamespaceSymbol ns, string typeName, List<INamedTypeSymbol> candidates)
+    /// <summary>
+    /// The closed type arguments of <paramref name="receiverType"/>, its containing types and its
+    /// base types, and of those arguments in turn. Type parameters are skipped: an open argument
+    /// names nothing yet.
+    /// </summary>
+    private static IEnumerable<ITypeSymbol> ClosedGenericArguments(ITypeSymbol receiverType)
+    {
+        var seen = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        var pending = new Stack<ITypeSymbol>();
+
+        for (var type = receiverType; type != null; type = type.BaseType)
+        {
+            for (ITypeSymbol? outer = type; outer != null; outer = outer.ContainingType)
+                pending.Push(outer);
+        }
+
+        var results = new List<ITypeSymbol>();
+        while (pending.Count > 0)
+        {
+            var type = pending.Pop();
+            if (!seen.Add(type)) continue;
+
+            IEnumerable<ITypeSymbol> arguments = type switch
+            {
+                INamedTypeSymbol named => named.TypeArguments,
+                IArrayTypeSymbol array => new[] { array.ElementType },
+                _ => Array.Empty<ITypeSymbol>(),
+            };
+
+            foreach (var argument in arguments)
+            {
+                if (argument is ITypeParameterSymbol) continue;
+                results.Add(argument);
+                pending.Push(argument);
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>The enum's namespace, containing types and own name, one segment each.</summary>
+    private static List<string> QualifiedName(INamedTypeSymbol type)
+    {
+        var segments = new List<string>();
+        for (ISymbol? symbol = type; symbol != null; symbol = symbol.ContainingSymbol)
+        {
+            if (symbol is INamespaceSymbol { IsGlobalNamespace: true }) break;
+            if (symbol is INamedTypeSymbol or INamespaceSymbol) segments.Add(symbol.Name);
+        }
+
+        segments.Reverse();
+        return segments;
+    }
+
+    private static bool NameMatches(INamedTypeSymbol type, string[] written)
+    {
+        var qualified = QualifiedName(type);
+        if (written.Length > qualified.Count) return false;
+
+        var offset = qualified.Count - written.Length;
+        for (var i = 0; i < written.Length; i++)
+        {
+            if (!string.Equals(qualified[offset + i], written[i], StringComparison.Ordinal)) return false;
+        }
+
+        return true;
+    }
+
+    private static void FindEnumTypesInNamespace(INamespaceSymbol ns, string[] written, List<INamedTypeSymbol> candidates)
     {
         foreach (var type in ns.GetTypeMembers())
         {
-            if (type.TypeKind == TypeKind.Enum && (type.Name == typeName || type.ToDisplayString() == typeName))
+            if (type.TypeKind == TypeKind.Enum && NameMatches(type, written))
             {
                 candidates.Add(type);
             }
-            FindNestedEnumTypes(type, typeName, candidates);
+            FindNestedEnumTypes(type, written, candidates);
         }
 
         foreach (var subNs in ns.GetNamespaceMembers())
         {
-            FindEnumTypesInNamespace(subNs, typeName, candidates);
+            FindEnumTypesInNamespace(subNs, written, candidates);
         }
     }
 
-    private static void FindNestedEnumTypes(INamedTypeSymbol parent, string typeName, List<INamedTypeSymbol> candidates)
+    private static void FindNestedEnumTypes(INamedTypeSymbol parent, string[] written, List<INamedTypeSymbol> candidates)
     {
         foreach (var nested in parent.GetTypeMembers())
         {
-            if (nested.TypeKind == TypeKind.Enum && (nested.Name == typeName || nested.ToDisplayString() == typeName))
+            if (nested.TypeKind == TypeKind.Enum && NameMatches(nested, written))
             {
                 candidates.Add(nested);
             }
-            FindNestedEnumTypes(nested, typeName, candidates);
+            FindNestedEnumTypes(nested, written, candidates);
         }
     }
 

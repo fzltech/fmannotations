@@ -16,7 +16,7 @@ namespace Fmverify.Annotations
     public static class Allowance
     {
         /// <summary>The version fmverify pins and the checker compares against.</summary>
-        public const string Version = "2026.09.2";
+        public const string Version = "2026.12.1";
     }
 
     /// <summary>
