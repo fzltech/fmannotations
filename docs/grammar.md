@@ -169,15 +169,45 @@ Lookup includes inherited members. A name that is not a member is FMV0003.
 
 ### Enum members
 
-`TypeName.Member` names an enum constant when the receiver has no member called `TypeName`. The
-enum must be declared in the annotated assembly:
+`TypeName.Member` names an enum constant when the receiver has no member called `TypeName`:
 
 ```csharp
 [Invariant("State != TaskState.Cancelled || Retries == 0")]
 ```
 
-When two enums in the compilation share the name, the reference is refused rather than guessed
-(FMV0008). Qualify it with its namespace: `MyApp.Scheduling.TaskState.Cancelled`.
+The enum is looked for in two places, and only there:
+
+- the annotated assembly;
+- the closed generic arguments of the receiver, of its containing types and of its base types,
+  and of those arguments in turn. `class Phone : StateMachine<CallState, Trigger>` can name
+  `CallState.Ringing` even when `CallState` is declared in another assembly. Only the argument
+  types themselves count, not the rest of their assembly.
+
+Any other enum from a referenced assembly is FMV0003, because the gate would not find it either.
+
+`TypeName` is any whole-segment suffix of the enum's qualified name, with a nested type joined to
+its container by `.`. `State`, `PhoneCall.State` and `MyApp.PhoneCall.State` all name the enum
+`State` nested in `MyApp.PhoneCall`; `Call.State` names nothing.
+
+When two enums match, the reference is refused rather than guessed (FMV0008). Qualify it further.
+A name that is some enum's full qualified name always picks that enum over the ones it is merely a
+suffix of, so the full name, `MyApp.Scheduling.TaskState.Cancelled`, always works.
+
+A member wins over an enum of the same name. In `State == State.Ringing` both `State`s are the
+member, and `State.Ringing` reads the constant through the member's enum type, as C# does. On a
+generic receiver whose member is typed by a type parameter, the analyzer cannot know the enum until
+the parameter is closed, so it leaves `Member.Constant` to the gate, which resolves it through the
+closed argument:
+
+```csharp
+public class StateMachine<TState, TTrigger>
+{
+    public TState State { get; }
+
+    [Requires("State == State.Ringing")]
+    public void Answer() { }
+}
+```
 
 ### `old(...)`
 
