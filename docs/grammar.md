@@ -43,6 +43,7 @@ arguments   = "(" , [ implication , { "," , implication } ] , ")" ;
 
 atom        = integer
             | "true" | "false"
+            | "null"                    (* only as one side of "==" or "!=" *)
             | int-bound
             | path
             | old
@@ -60,7 +61,7 @@ binder-quantifier
 
 identifier  = ( letter | "_" ) , { letter | digit | "_" } ;      (* not a keyword *)
 integer     = digit , { digit } ;          (* fits in an int; 2147483648 only after "-" *)
-keyword     = "true" | "false" | "old" | "all" | "any" | "in" | "forall" | "exists" ;
+keyword     = "true" | "false" | "null" | "old" | "all" | "any" | "in" | "forall" | "exists" ;
 ```
 
 ### Precedence
@@ -97,6 +98,7 @@ through with `.`, but only an `int` or a `bool` can be compared, added or combin
 | `-a`, `a + b`, `a - b` | `int` | `int` |
 | `a < b`, `a <= b`, `a > b`, `a >= b` | `int` | `bool` |
 | `a == b`, `a != b` | both `int` or both `bool` | `bool` |
+| `a == null`, `a != null` | `a` is a reference type, a `Nullable<T>`, or a type parameter not constrained to a value type | `bool` |
 | `x in xs` | `x` is `int` or `bool`; `xs` is a collection of that type | `bool` |
 
 **Enums are ints.** An enum-typed member, an enum member such as `TaskState.Done`, and an
@@ -125,6 +127,33 @@ A minus negates the value after it, so negative literals are written as in C#. `
 
 ```csharp
 [Invariant("Retries >= -100 && -Retries <= Capacity")]
+```
+
+### `null`
+
+`null` is admitted in one place: as one side of `==` or `!=`, with any expression the other side
+can be null on. It is the only way to talk about a reference value, which the language otherwise
+only navigates through:
+
+```csharp
+[Invariant("Head != null ==> Head.Value >= 0")]
+```
+
+```csharp
+[Requires("Head != null")]
+```
+
+Anywhere else, `null` is FMV0001: `null` alone, `null + 1`, `old(null)`, `Head < null`, `null.X`,
+a call argument such as `Contains(null)`, and `null == null`. The rule is the parser's, so it holds
+in every attribute.
+
+In `[Invariant]` and `[Measure]` the analyzer also checks the other side. It must be a reference
+type, a `Nullable<T>`, or a type parameter not constrained to `struct` or `unmanaged`, the same
+set C# accepts. Anything else is FMV0004; an enum member counts as `int` here as everywhere:
+
+```csharp
+[Invariant("Count != null")]
+// FMV0004: Predicate expression evaluates to 'int', but [Invariant] requires 'a reference or nullable type'
 ```
 
 ### Member paths

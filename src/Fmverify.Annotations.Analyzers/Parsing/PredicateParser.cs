@@ -143,6 +143,7 @@ public sealed class PredicateParser
                 {
                     "true" => TokenKind.True,
                     "false" => TokenKind.False,
+                    "null" => TokenKind.Null,
                     "old" => TokenKind.Old,
                     "all" => TokenKind.All,
                     "any" => TokenKind.Any,
@@ -228,7 +229,58 @@ public sealed class PredicateParser
             throw new PredicateSyntaxException(
                 $"unexpected '{Current.Text}' at {Current.Position}, after the expression ended.", Current.Position);
 
+        CheckNullPlacement(node, allowed: false);
         return node;
+    }
+
+    /// <summary>
+    /// <c>null</c> is a value only for <c>== null</c> and <c>!= null</c>: the grammar has no
+    /// reference values to compute with, so anywhere else it would be a value nothing can use.
+    /// Refused here, at the <c>null</c>, so <c>[Requires]</c> and <c>[Ensures]</c> — whose
+    /// operands the analyzer does not type — are held to the rule as well.
+    /// </summary>
+    private static void CheckNullPlacement(PredicateNode node, bool allowed)
+    {
+        switch (node)
+        {
+            case PredicateNode.NullLiteral literal when !allowed:
+                throw new PredicateSyntaxException(
+                    $"null at {literal.Position} can only be compared with == or !=, like " +
+                    "'Head != null'.", literal.Position);
+
+            case PredicateNode.Binary { Op: "==" or "!=" } equality:
+                if (equality.Left is PredicateNode.NullLiteral && equality.Right is PredicateNode.NullLiteral right)
+                    throw new PredicateSyntaxException(
+                        $"null at {right.Position} is compared with null, which is always the same " +
+                        "answer; compare a value with null.", right.Position);
+                CheckNullPlacement(equality.Left, allowed: true);
+                CheckNullPlacement(equality.Right, allowed: true);
+                return;
+
+            case PredicateNode.Binary binary:
+                CheckNullPlacement(binary.Left, false);
+                CheckNullPlacement(binary.Right, false);
+                return;
+
+            case PredicateNode.Not n: CheckNullPlacement(n.Operand, false); return;
+            case PredicateNode.Negate n: CheckNullPlacement(n.Operand, false); return;
+            case PredicateNode.Old o: CheckNullPlacement(o.Operand, false); return;
+            case PredicateNode.MemberAccess m: CheckNullPlacement(m.Target, false); return;
+            case PredicateNode.Index i:
+                CheckNullPlacement(i.Target, false);
+                CheckNullPlacement(i.IndexExpression, false);
+                return;
+            case PredicateNode.Membership m:
+                CheckNullPlacement(m.Element, false);
+                CheckNullPlacement(m.Collection, false);
+                return;
+            case PredicateNode.Call c:
+                if (c.Receiver is not null) CheckNullPlacement(c.Receiver, false);
+                foreach (var argument in c.Arguments) CheckNullPlacement(argument, false);
+                return;
+            case PredicateNode.Quantifier q: CheckNullPlacement(q.Body, false); return;
+            case PredicateNode.BinderQuantifier q: CheckNullPlacement(q.Body, false); return;
+        }
     }
 
     /// <summary>
@@ -373,6 +425,10 @@ public sealed class PredicateParser
             case TokenKind.False:
                 _at++;
                 return new PredicateNode.BoolLiteral(token.Kind == TokenKind.True, token.Position);
+
+            case TokenKind.Null:
+                _at++;
+                return new PredicateNode.NullLiteral(token.Position);
 
             case TokenKind.Identifier when TryIntBound(out var bound):
                 return new PredicateNode.IntLiteral(bound, token.Position);

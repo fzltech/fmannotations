@@ -28,6 +28,21 @@ public abstract class PredicateNode
         public int Position { get; }
     }
 
+    /// <summary>
+    /// <c>null</c>. The parser admits it only as one side of <c>==</c> or <c>!=</c>, so every
+    /// <c>NullLiteral</c> in a tree is the operand of such a comparison and the other side is not
+    /// another <c>null</c>.
+    /// </summary>
+    public sealed class NullLiteral : PredicateNode
+    {
+        public NullLiteral(int position)
+        {
+            Position = position;
+        }
+
+        public int Position { get; }
+    }
+
     public sealed class Member : PredicateNode
     {
         public Member(IReadOnlyList<string> path, int position)
