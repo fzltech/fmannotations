@@ -398,6 +398,9 @@ public static class PredicateSemanticValidator
             case PredicateNode.BoolLiteral:
                 return compilation.GetSpecialType(SpecialType.System_Boolean);
 
+            case PredicateNode.StringLiteral:
+                return compilation.GetSpecialType(SpecialType.System_String);
+
             case PredicateNode.Member member:
                 // A bound variable wins before any member or enum lookup — it is the closest
                 // binding, and env-first resolution is what lets a body name the binder at all.
@@ -423,6 +426,12 @@ public static class PredicateSemanticValidator
                     access.Target, receiverType, context, attributeSyntax, argSyntax, exprText,
                     attrShortName, scope);
                 if (targetType == null) return null;
+
+                if (!IsAdmittedStringMember(targetType, access.Name))
+                {
+                    ReportStringMember(context, attributeSyntax, argSyntax, exprText, access.Position, access.Name);
+                    return null;
+                }
 
                 var member = ResolveMember(targetType, access.Name);
                 if (member == null)
@@ -600,13 +609,16 @@ public static class PredicateSemanticValidator
                         var rightIsInt = IsIntOrEnum(rightType);
                         var leftIsBool = leftType.SpecialType == SpecialType.System_Boolean;
                         var rightIsBool = rightType.SpecialType == SpecialType.System_Boolean;
+                        var leftIsString = leftType.SpecialType == SpecialType.System_String;
+                        var rightIsString = rightType.SpecialType == SpecialType.System_String;
 
-                        if ((leftIsInt && rightIsInt) || (leftIsBool && rightIsBool))
+                        // Strings compare ordinally: char by char, no culture, case-sensitive.
+                        if ((leftIsInt && rightIsInt) || (leftIsBool && rightIsBool) || (leftIsString && rightIsString))
                         {
                             return compilation.GetSpecialType(SpecialType.System_Boolean);
                         }
 
-                        var expected = leftIsInt ? "int" : leftIsBool ? "bool" : GetTypeName(leftType);
+                        var expected = leftIsInt ? "int" : leftIsBool ? "bool" : leftIsString ? "string" : GetTypeName(leftType);
                         ReportTypeMismatch(context, attributeSyntax, argSyntax, exprText, GetNodePosition(binary.Right), rightType, attrShortName, expected);
                         return null;
                     }
@@ -802,6 +814,12 @@ public static class PredicateSemanticValidator
         for (var i = 0; i < path.Count; i++)
         {
             var segment = path[i];
+            if (!IsAdmittedStringMember(currentType, segment))
+            {
+                ReportStringMember(context, attributeSyntax, argSyntax, exprText, member.Position, segment);
+                return null;
+            }
+
             var sym = ResolveMember(currentType, segment);
             if (sym == null)
             {
@@ -1226,6 +1244,28 @@ public static class PredicateSemanticValidator
         }
     }
 
+    /// <summary>
+    /// On a string, <c>Length</c> is the one member a predicate may read. Every other member
+    /// <c>ResolveMember</c> would find there is a parameterless method, and most of those —
+    /// <c>ToUpper</c>, <c>ToLower</c>, <c>Normalize</c> — depend on culture or on more than the
+    /// characters, which an ordinal-only grammar cannot state.
+    /// </summary>
+    private static bool IsAdmittedStringMember(ITypeSymbol type, string name) =>
+        type.SpecialType != SpecialType.System_String || name == "Length";
+
+    private static void ReportStringMember(
+        SyntaxNodeAnalysisContext context,
+        AttributeSyntax attributeSyntax,
+        AttributeArgumentSyntax argSyntax,
+        string exprText,
+        int position,
+        string name)
+    {
+        var pos = FindSegmentPosition(exprText, position, name);
+        var loc = GetLocation(attributeSyntax, argSyntax, exprText, pos, Math.Max(1, name.Length));
+        context.ReportDiagnostic(Diagnostic.Create(Diagnostics.FMV0009, loc, name));
+    }
+
     private static void ReportUnknownMember(
         SyntaxNodeAnalysisContext context,
         AttributeSyntax attributeSyntax,
@@ -1491,6 +1531,7 @@ public static class PredicateSemanticValidator
         PredicateNode.IntLiteral i => i.Position,
         PredicateNode.BoolLiteral b => b.Position,
         PredicateNode.NullLiteral n => n.Position,
+        PredicateNode.StringLiteral s => s.Position,
         PredicateNode.Member m => m.Position,
         PredicateNode.MemberAccess a => a.Position,
         PredicateNode.Membership m => m.Position,

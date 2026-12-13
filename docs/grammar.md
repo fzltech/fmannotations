@@ -44,6 +44,7 @@ arguments   = "(" , [ implication , { "," , implication } ] , ")" ;
 atom        = integer
             | "true" | "false"
             | "null"                    (* only as one side of "==" or "!=" *)
+            | string
             | int-bound
             | path
             | old
@@ -61,6 +62,7 @@ binder-quantifier
 
 identifier  = ( letter | "_" ) , { letter | digit | "_" } ;      (* not a keyword *)
 integer     = digit , { digit } ;          (* fits in an int; 2147483648 only after "-" *)
+string      = '"' , { character } , '"' ;  (* no '"', '\' or line break inside: no escapes *)
 keyword     = "true" | "false" | "null" | "old" | "all" | "any" | "in" | "forall" | "exists" ;
 ```
 
@@ -80,8 +82,10 @@ From loosest to tightest:
 
 ### What the grammar leaves out
 
-- **No `*`, `/`, `%`, `?:`, casts, string or character literals.** A character outside the
-  language is reported where it stands (FMV0001).
+- **No `*`, `/`, `%`, `?:`, casts or character literals.** A character outside the language is
+  reported where it stands (FMV0001).
+- **No escapes in string literals.** A backslash, or a line break, inside `"..."` is FMV0001. A
+  string that needs a quote or a backslash cannot be written yet.
 - **Integer literals are `int`.** A literal larger than `int.MaxValue` is a syntax error, except
   that `-2147483648` (`int.MinValue`) is accepted when the minus is written directly before it.
 - **A quantifier body reaches as far right as it can.** `forall i: int :: P && Q` quantifies over
@@ -89,15 +93,17 @@ From loosest to tightest:
 
 ## Values and types
 
-The language has two value types, `int` and `bool`. Members of any other type can be navigated
-through with `.`, but only an `int` or a `bool` can be compared, added or combined.
+The language has two value types, `int` and `bool`, and compares a third, `string`, for equality.
+Members of any other type can be navigated through with `.`, but only an `int` or a `bool` can be
+added or combined.
 
 | Construct | Operands | Result |
 |-----------|----------|--------|
 | `!a`, `a && b`, `a \|\| b`, `a ==> b` | `bool` | `bool` |
 | `-a`, `a + b`, `a - b` | `int` | `int` |
 | `a < b`, `a <= b`, `a > b`, `a >= b` | `int` | `bool` |
-| `a == b`, `a != b` | both `int` or both `bool` | `bool` |
+| `a == b`, `a != b` | both `int`, both `bool`, or both `string` (ordinal) | `bool` |
+| `s.Length` | `s` is `string` | `int` |
 | `a == null`, `a != null` | `a` is a reference type, a `Nullable<T>`, or a type parameter not constrained to a value type | `bool` |
 | `x in xs` | `x` is `int` or `bool`; `xs` is a collection of that type | `bool` |
 
@@ -154,6 +160,26 @@ set C# accepts. Anything else is FMV0004; an enum member counts as `int` here as
 ```csharp
 [Invariant("Count != null")]
 // FMV0004: Predicate expression evaluates to 'int', but [Invariant] requires 'a reference or nullable type'
+```
+
+### String literals
+
+`"open"` is a `string`. Two strings compare with `==` and `!=` only, and the comparison is
+**ordinal**: character by character, case-sensitive, with no culture. `.Length` is the number of
+UTF-16 characters. In C#, the quotes inside the attribute's own string are escaped:
+
+```csharp
+[Requires("Status != \"closed\" && Status.Length > 0")]
+```
+
+Nothing else is admitted on a string. `<` and `+` are FMV0004 like any other non-`int` operand, a
+string is not a collection for `in`, `all`, `any` or an index read, and reading any member but
+`Length` is FMV0009. That last rule matters because a parameterless method reads like a member
+here, and `Status.ToUpper` would compare by culture:
+
+```csharp
+[Invariant("Status.ToUpper == Status")]
+// FMV0009: 'ToUpper' cannot be read on a string; a predicate compares strings with ordinal == and != and reads only .Length
 ```
 
 ### Member paths
@@ -345,6 +371,7 @@ binder scoping check (FMV0006, double binding). Beyond that:
 | Binder types (FMV0006) | yes | no |
 | Index reads (FMV0007) | yes | no |
 | Ambiguous enum names (FMV0008) | yes | no |
+| String members other than `Length` (FMV0009) | yes | no |
 | Whole predicate is | `bool` for `[Invariant]`, `int` for `[Measure]` | not checked |
 
 `[Requires]` and `[Ensures]` are resolved on whichever object the seam's shape supplies when the
