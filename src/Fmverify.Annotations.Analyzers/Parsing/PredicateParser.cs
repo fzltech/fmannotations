@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace Fmverify.Annotations.Analyzers.Parsing;
@@ -190,6 +191,12 @@ public sealed class PredicateParser
                 while (i < text.Length && char.IsDigit(text[i])) i++;
                 var digits = text.Substring(start, i - start);
 
+                if (TryReadReal(text, start, ref i, out var real))
+                {
+                    tokens.Add(real);
+                    continue;
+                }
+
                 // 2147483648 is let through here so a negating minus can fold it into
                 // int.MinValue; the parser refuses it anywhere else, at the same position.
                 if (!int.TryParse(digits, out _) && digits.TrimStart('0') != IntMinMagnitude)
@@ -248,6 +255,102 @@ public sealed class PredicateParser
         tokens.Add(new PredicateToken(TokenKind.End, "", text.Length));
         return tokens;
     }
+
+    /// <summary>
+    /// A decimal literal: <c>digits [. digits] [(e|E) [+|-] digits] [f|F|d|D]</c> with at least one of
+    /// the optional parts. <paramref name="i"/> is just past the leading digits. A dot starts a
+    /// fraction only when a digit follows it, so <c>1.Foo</c> stays a member access; a whole number
+    /// with no other part stays an int. The value is read with the invariant culture, an
+    /// <c>f</c> literal directly as a <c>float</c>, because going through <c>double</c> can round
+    /// twice. A literal too large for its type is an error, never an infinity.
+    /// </summary>
+    private static bool TryReadReal(string text, int start, ref int i, out PredicateToken token)
+    {
+        token = default;
+        var at = i;
+        var hasFraction = false;
+        var hasExponent = false;
+
+        if (at < text.Length && text[at] == '.')
+        {
+            if (at + 1 < text.Length && char.IsDigit(text[at + 1]))
+            {
+                at++;
+                while (at < text.Length && char.IsDigit(text[at])) at++;
+                hasFraction = true;
+            }
+            else if (at + 1 >= text.Length || !(char.IsLetter(text[at + 1]) || text[at + 1] == '_'))
+            {
+                throw new PredicateSyntaxException(
+                    $"'{text.Substring(start, at + 1 - start)}' is not a number, at {start}: a decimal point " +
+                    "needs a digit after it.", start);
+            }
+        }
+
+        if (at < text.Length && text[at] is 'e' or 'E')
+        {
+            var exponent = at + 1;
+            if (exponent < text.Length && text[exponent] is '+' or '-') exponent++;
+            if (exponent < text.Length && char.IsDigit(text[exponent]))
+            {
+                at = exponent;
+                while (at < text.Length && char.IsDigit(text[at])) at++;
+                hasExponent = true;
+            }
+            else if (hasFraction || exponent > at + 1 || exponent >= text.Length || !IsWordCharacter(text[exponent]))
+            {
+                throw new PredicateSyntaxException(
+                    $"'{text.Substring(start, exponent - start)}' is not a number, at {start}: an exponent " +
+                    "needs digits.", start);
+            }
+        }
+
+        var isSingle = false;
+        var hasSuffix = false;
+        if (at < text.Length && text[at] is 'f' or 'F' or 'd' or 'D' &&
+            (at + 1 >= text.Length || !IsWordCharacter(text[at + 1])))
+        {
+            isSingle = text[at] is 'f' or 'F';
+            hasSuffix = true;
+            at++;
+        }
+
+        if (!hasFraction && !hasExponent && !hasSuffix)
+            return false;
+
+        if (at < text.Length && IsWordCharacter(text[at]))
+        {
+            var end = at;
+            while (end < text.Length && IsWordCharacter(text[end])) end++;
+            throw new PredicateSyntaxException(
+                $"'{text.Substring(start, end - start)}' is not a number, at {start}: only f, F, d and D " +
+                "can end a decimal.", start);
+        }
+
+        var shown = text.Substring(start, at - start);
+        var number = hasSuffix ? shown.Substring(0, shown.Length - 1) : shown;
+        double value;
+        try
+        {
+            value = isSingle
+                ? float.Parse(number, NumberStyles.Float, CultureInfo.InvariantCulture)
+                : double.Parse(number, NumberStyles.Float, CultureInfo.InvariantCulture);
+        }
+        catch (OverflowException)
+        {
+            value = double.PositiveInfinity;
+        }
+
+        if (double.IsInfinity(value))
+            throw new PredicateSyntaxException(
+                $"'{shown}' does not fit in a {(isSingle ? "float" : "double")}, at {start}.", start);
+
+        i = at;
+        token = new PredicateToken(TokenKind.Real, shown, start, value, isSingle);
+        return true;
+    }
+
+    private static bool IsWordCharacter(char c) => char.IsLetterOrDigit(c) || c == '_';
 
     private PredicateToken Current => _tokens[_at];
 
@@ -419,6 +522,12 @@ public sealed class PredicateParser
                 _at += 2;
                 return new PredicateNode.IntLiteral((int)-long.Parse(digits), pos);
 
+            // A minus before a decimal literal folds too, so -0.0 keeps its sign as in C#.
+            case TokenKind.Minus when IsFoldableReal(_at + 1):
+                var real = _tokens[_at + 1];
+                _at += 2;
+                return new PredicateNode.FloatLiteral(-real.RealValue, real.IsSingle, pos);
+
             case TokenKind.Minus:
                 _at++;
                 return new PredicateNode.Negate(ParseUnary(), pos);
@@ -430,6 +539,10 @@ public sealed class PredicateParser
 
     private bool IsFoldableLiteral(int at) =>
         _tokens[at].Kind == TokenKind.Number &&
+        _tokens[at + 1].Kind is not (TokenKind.Dot or TokenKind.LBracket or TokenKind.LParen);
+
+    private bool IsFoldableReal(int at) =>
+        _tokens[at].Kind == TokenKind.Real &&
         _tokens[at + 1].Kind is not (TokenKind.Dot or TokenKind.LBracket or TokenKind.LParen);
 
     /// <summary>The magnitude of <c>int.MinValue</c>, one past <c>int.MaxValue</c>.</summary>
@@ -450,6 +563,10 @@ public sealed class PredicateParser
                 _at++;
                 return new PredicateNode.IntLiteral(number, token.Position);
 
+            case TokenKind.Real:
+                _at++;
+                return new PredicateNode.FloatLiteral(token.RealValue, token.IsSingle, token.Position);
+
             case TokenKind.True:
             case TokenKind.False:
                 _at++;
@@ -465,6 +582,9 @@ public sealed class PredicateParser
 
             case TokenKind.Identifier when TryIntBound(out var bound):
                 return new PredicateNode.IntLiteral(bound, token.Position);
+
+            case TokenKind.Identifier when TryFloatConstant(out var constant, out var single):
+                return new PredicateNode.FloatLiteral(constant, single, token.Position);
 
             case TokenKind.Identifier:
                 return new PredicateNode.Member(ParsePath(), token.Position);
@@ -683,6 +803,46 @@ public sealed class PredicateParser
 
         _at += 3;
         value = name == "MaxValue" ? int.MaxValue : int.MinValue;
+        return true;
+    }
+
+    /// <summary>
+    /// The constants of <c>double</c> and <c>float</c> (#1): <c>MaxValue</c>, <c>MinValue</c>,
+    /// <c>Epsilon</c>, <c>NaN</c>, <c>PositiveInfinity</c> and <c>NegativeInfinity</c>, with the
+    /// .NET value. A <c>float</c> constant is widened to <c>double</c>, which is exact.
+    /// </summary>
+    private bool TryFloatConstant(out double value, out bool isSingle)
+    {
+        value = 0;
+        isSingle = false;
+        if (Current.Kind != TokenKind.Identifier || Current.Text is not ("double" or "float")) return false;
+        if (_at + 2 >= _tokens.Count) return false;
+        if (_tokens[_at + 1].Kind != TokenKind.Dot) return false;
+        if (_tokens[_at + 2].Kind != TokenKind.Identifier) return false;
+        // double.IsNaN(x) is a call, not a constant.
+        if (_at + 3 < _tokens.Count && _tokens[_at + 3].Kind == TokenKind.LParen) return false;
+
+        isSingle = Current.Text == "float";
+        double? found = (_tokens[_at + 2].Text, isSingle) switch
+        {
+            ("MaxValue", false) => double.MaxValue,
+            ("MinValue", false) => double.MinValue,
+            ("Epsilon", false) => double.Epsilon,
+            ("NaN", false) => double.NaN,
+            ("PositiveInfinity", false) => double.PositiveInfinity,
+            ("NegativeInfinity", false) => double.NegativeInfinity,
+            ("MaxValue", true) => float.MaxValue,
+            ("MinValue", true) => float.MinValue,
+            ("Epsilon", true) => float.Epsilon,
+            ("NaN", true) => float.NaN,
+            ("PositiveInfinity", true) => float.PositiveInfinity,
+            ("NegativeInfinity", true) => float.NegativeInfinity,
+            _ => null,
+        };
+        if (found is null) return false;
+
+        _at += 3;
+        value = found.Value;
         return true;
     }
 

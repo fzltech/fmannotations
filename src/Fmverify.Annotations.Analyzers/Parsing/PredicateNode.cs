@@ -16,6 +16,25 @@ public abstract class PredicateNode
         public int Position { get; }
     }
 
+    /// <summary>
+    /// A <c>double</c> or <c>float</c> literal or constant (#1), such as <c>0.5</c>, <c>1e-3</c>,
+    /// <c>2.5f</c> or <c>double.NaN</c>. For a <c>float</c>, <see cref="Value"/> is the <c>float</c>
+    /// widened to <c>double</c>, which is exact.
+    /// </summary>
+    public sealed class FloatLiteral : PredicateNode
+    {
+        public FloatLiteral(double value, bool isSingle, int position)
+        {
+            Value = value;
+            IsSingle = isSingle;
+            Position = position;
+        }
+
+        public double Value { get; }
+        public bool IsSingle { get; }
+        public int Position { get; }
+    }
+
     public sealed class BoolLiteral : PredicateNode
     {
         public BoolLiteral(bool value, int position)
