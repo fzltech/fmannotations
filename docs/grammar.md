@@ -42,10 +42,12 @@ index       = "[" , implication , "]" ;
 arguments   = "(" , [ implication , { "," , implication } ] , ")" ;
 
 atom        = integer
+            | real
             | "true" | "false"
             | "null"                    (* only as one side of "==" or "!=" *)
             | string
             | int-bound
+            | float-constant
             | path
             | old
             | collection-quantifier
@@ -53,6 +55,9 @@ atom        = integer
             | "(" , implication , ")" ;
 
 int-bound   = "int" , "." , ( "MaxValue" | "MinValue" ) ;
+float-constant
+            = ( "double" | "float" ) , "." ,
+              ( "MaxValue" | "MinValue" | "Epsilon" | "NaN" | "PositiveInfinity" | "NegativeInfinity" ) ;
 path        = identifier , { "." , identifier } ;
 old         = "old" , "(" , implication , ")" ;     (* no old inside *)
 collection-quantifier
@@ -62,6 +67,12 @@ binder-quantifier
 
 identifier  = ( letter | "_" ) , { letter | digit | "_" } ;      (* not a keyword *)
 integer     = digit , { digit } ;          (* fits in an int; 2147483648 only after "-" *)
+real        = digit , { digit } ,
+              ( "." , digit , { digit } , [ exponent ] , [ suffix ]
+              | exponent , [ suffix ]
+              | suffix ) ;                 (* "f" or "F" makes a float, read as one; else a double *)
+exponent    = ( "e" | "E" ) , [ "+" | "-" ] , digit , { digit } ;
+suffix      = "f" | "F" | "d" | "D" ;
 string      = '"' , { character } , '"' ;  (* no '"', '\' or line break inside: no escapes *)
 keyword     = "true" | "false" | "null" | "old" | "all" | "any" | "in" | "forall" | "exists" ;
 ```
@@ -88,27 +99,36 @@ From loosest to tightest:
   string that needs a quote or a backslash cannot be written yet.
 - **Integer literals are `int`.** A literal larger than `int.MaxValue` is a syntax error, except
   that `-2147483648` (`int.MinValue`) is accepted when the minus is written directly before it.
+- **Decimal literals are `double`, or `float` with `f`.** They are read in the invariant culture,
+  as the C# compiler reads them, and a `float` literal is read as a `float`, never through a
+  `double`. A literal too large for its type, `1e999`, is a syntax error. A decimal point needs a
+  digit after it: `1.` is a syntax error, and `1.Foo` stays a member path. There are no hex,
+  binary, `m` (decimal) or `_`-separated literals.
 - **A quantifier body reaches as far right as it can.** `forall i: int :: P && Q` quantifies over
   `P && Q`. Parenthesize the quantifier to end it early: `(forall i: int :: P) && Q`.
 
 ## Values and types
 
-The language has two value types, `int` and `bool`, and compares a third, `string`, for equality.
-Members of any other type can be navigated through with `.`, but only an `int` or a `bool` can be
-added or combined.
+The language has two value types, `int` and `bool`, compares a third, `string`, for equality, and
+adds and compares `float` and `double` (see [Decimals](#decimals)). Members of any other type can be
+navigated through with `.`, but only these can be added or combined.
 
 | Construct | Operands | Result |
 |-----------|----------|--------|
 | `!a`, `a && b`, `a \|\| b`, `a ==> b` | `bool` | `bool` |
 | `-a`, `a + b`, `a - b` | `int` | `int` |
-| `a < b`, `a <= b`, `a > b`, `a >= b` | `int` | `bool` |
-| `a == b`, `a != b` | both `int`, both `bool`, or both `string` (ordinal) | `bool` |
+| `-a`, `a + b`, `a - b` | `int`, `float` or `double`, at least one of them `float` or `double` | `double` if either is `double`, else `float` |
+| `a < b`, `a <= b`, `a > b`, `a >= b` | `int`, `float` or `double` | `bool` |
+| `a == b`, `a != b` | both numbers (`int`, `float`, `double`), both `bool`, or both `string` (ordinal) | `bool` |
+| `double.IsNaN(a)`, `double.IsFinite(a)` | `a` is `int`, `float` or `double` | `bool` |
+| `float.IsNaN(a)`, `float.IsFinite(a)` | `a` is `int` or `float` | `bool` |
 | `s.Length` | `s` is `string` | `int` |
 | `a == null`, `a != null` | `a` is a reference type, a `Nullable<T>`, or a type parameter not constrained to a value type | `bool` |
 | `x in xs` | `x` is `int` or `bool`; `xs` is a collection of that type | `bool` |
 
 **Enums are ints.** An enum-typed member, an enum member such as `TaskState.Done`, and an
 enum-returning call all have type `int`, so they compare with each other and with integer literals.
+An enum beside a `float` or `double` is FMV0004, as it is in C#.
 
 A mismatch is FMV0004:
 
@@ -134,6 +154,31 @@ A minus negates the value after it, so negative literals are written as in C#. `
 ```csharp
 [Invariant("Retries >= -100 && -Retries <= Capacity")]
 ```
+
+### Decimals
+
+`1.5`, `15e-1`, `1.5d` and `-0.0` are `double`; `0.25f` is a `float`. The constants of both types
+are written the C# way: `double.NaN`, `double.PositiveInfinity`, `float.MaxValue`, `double.Epsilon`.
+An `int` beside a `double` or `float` is promoted as in C#:
+
+```csharp
+[Invariant("Price >= 0 && Price - Discount <= 1e6")]
+[Invariant("Rate < 1f && Rate == Price")]
+```
+
+Comparisons follow C#, not real numbers:
+
+- **NaN compares false.** Every `<`, `<=`, `>`, `>=` and `==` with NaN is false, so
+  `Price >= 0` is false when `Price` is NaN, and `!(Price < 0)` is true. Write `Price >= 0` to
+  exclude NaN.
+- **`Price != double.NaN` is always true**, NaN included, because `!=` with NaN is true. Use
+  `double.IsNaN(Price)` or `!double.IsNaN(Price)`. `double.IsFinite` excludes NaN and both
+  infinities.
+- **`0.0 == -0.0`** is true.
+- **`in` is refused** for a `float` or `double` element (FMV0004): C#'s `Contains` would find NaN
+  where `==` does not. A `[Measure]` stays `int`, so a decimal measure is FMV0004 too.
+
+There is no `*` or `/` in the language, for decimals as for integers.
 
 ### `null`
 

@@ -126,6 +126,9 @@ public class GrammarDocumentationTests
                 public List<int> Items = null!;
                 public List<Order> Orders = null!;
                 public List<Worker> Workers = null!;
+                public double Price;
+                public double Discount;
+                public float Rate;
 
             {{methodLevel}}
             }
@@ -152,6 +155,9 @@ public class GrammarDocumentationTests
     [InlineData("all(Items, old(Count) > 0)")]
     [InlineData("forall i: int :: Items[i] > old(Count)")]
     [InlineData("Next()[0] > 0")]            // a call result cannot be indexed
+    [InlineData("Price > 1.")]               // a decimal point needs a digit
+    [InlineData("Price < 1e999")]            // too large for a double
+    [InlineData("Rate < 1e39f")]             // too large for a float
     public void LimitsThePageStates_DoNotParse(string predicate)
     {
         Assert.False(PredicateParser.TryParse(predicate, out _, out _), $"'{predicate}' parsed.");
