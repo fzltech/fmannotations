@@ -37,7 +37,7 @@ For air-gapped or feedless environments, `fmverify add-annotations <target> --so
 
 ## Predicate language
 
-The strings in `[Requires]`, `[Ensures]`, `[Invariant]` and `[Measure]` are written in a small expression language: comparisons and integer arithmetic, `&&`/`||`/`!`/`==>`, `old(...)`, calls to contracted helpers, `in`, index reads, `all`/`any`, and `forall`/`exists`. The [grammar reference](https://github.com/fzltech/fmannotations/blob/main/docs/grammar.md) (`docs/grammar.md`) has the full grammar, examples of each construct, and what the analyzer checks for each attribute.
+The strings in `[Requires]`, `[Ensures]`, `[Invariant]` and `[Measure]` are written in a small expression language: comparisons, `+` and `-` on integers and decimals (`float`, `double`), `&&`/`||`/`!`/`==>`, `old(...)`, calls to contracted helpers, `in`, index reads, `all`/`any`, and `forall`/`exists`. The [grammar reference](https://github.com/fzltech/fmannotations/blob/main/docs/grammar.md) (`docs/grammar.md`) has the full grammar, examples of each construct, and what the analyzer checks for each attribute.
 
 ## Package contents
 
@@ -53,7 +53,7 @@ When you add a diagnostic or change its severity, record it in `src/Fmverify.Ann
 
 This repository's `VERSION` file is the single home for the published package version. The release workflow bumps it on semantic-version-labeled merges to `main`.
 
-The annotation allowance's own version (`Allowance.Version`, currently `2026.12.3`) lives in `src/Fmverify.Annotations/Annotations.cs` and is compared by fmverify's generated conformance checker on every gate run. Bump it whenever an attribute's shape or semantics change.
+The annotation allowance's own version (`Allowance.Version`, currently `2026.12.4`) lives in `src/Fmverify.Annotations/Annotations.cs` and is compared by fmverify's generated conformance checker on every gate run. Bump it whenever an attribute's shape or semantics change.
 
 ## Relationship to fmverify
 

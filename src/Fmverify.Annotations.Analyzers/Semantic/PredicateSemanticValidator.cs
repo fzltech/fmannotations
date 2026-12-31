@@ -11,6 +11,24 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 public static class PredicateSemanticValidator
 {
+    /// <summary>
+    /// The enum type of each node whose value the grammar reads as an <c>int</c> but C# types as an
+    /// enum: a member or call of enum type, an enum constant, and arithmetic or negation on one.
+    /// An enum beside a <c>float</c> or <c>double</c> is refused, as C# refuses it (#1). Keyed by
+    /// node reference; nodes are per parse, so entries go when the tree does.
+    /// </summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PredicateNode, ITypeSymbol> EnumValued = new();
+
+    private static ITypeSymbol MarkEnum(PredicateNode node, ITypeSymbol enumType, ITypeSymbol result)
+    {
+        EnumValued.Remove(node);
+        EnumValued.Add(node, enumType);
+        return result;
+    }
+
+    private static ITypeSymbol? EnumOf(PredicateNode node) =>
+        EnumValued.TryGetValue(node, out var enumType) ? enumType : null;
+
     public static void Validate(
         SyntaxNodeAnalysisContext context,
         AttributeSyntax attributeSyntax,
@@ -395,6 +413,10 @@ public static class PredicateSemanticValidator
             case PredicateNode.IntLiteral:
                 return compilation.GetSpecialType(SpecialType.System_Int32);
 
+            case PredicateNode.FloatLiteral floatLiteral:
+                return compilation.GetSpecialType(
+                    floatLiteral.IsSingle ? SpecialType.System_Single : SpecialType.System_Double);
+
             case PredicateNode.BoolLiteral:
                 return compilation.GetSpecialType(SpecialType.System_Boolean);
 
@@ -512,12 +534,17 @@ public static class PredicateSemanticValidator
                 // Enums are ints here, as they are for binary arithmetic, and so is the result.
                 var opType = EvaluateType(negate.Operand, receiverType, context, attributeSyntax, argSyntax, exprText, attrShortName, scope);
                 if (opType == null) return null;
+                if (IsFloating(opType))
+                    return opType;
                 if (!IsIntOrEnum(opType))
                 {
                     ReportTypeMismatch(context, attributeSyntax, argSyntax, exprText, GetNodePosition(negate.Operand), opType, attrShortName, "int");
                     return null;
                 }
-                return compilation.GetSpecialType(SpecialType.System_Int32);
+                var negatedEnum = EnumOperand(negate.Operand, opType);
+                return negatedEnum != null
+                    ? MarkEnum(negate, negatedEnum, compilation.GetSpecialType(SpecialType.System_Int32))
+                    : compilation.GetSpecialType(SpecialType.System_Int32);
             }
 
             case PredicateNode.Binary { Op: "==" or "!=" } nullTest
@@ -569,6 +596,14 @@ public static class PredicateSemanticValidator
                     case "+":
                     case "-":
                     {
+                        // A float or double operand: C#'s numeric promotion, never an enum (#1).
+                        if (IsFloating(leftType) || IsFloating(rightType))
+                        {
+                            return CheckNumberOperands(binary, leftType, rightType, context, attributeSyntax, argSyntax, exprText, attrShortName)
+                                ? compilation.GetSpecialType(NumericResult(leftType, rightType)!.Value)
+                                : null;
+                        }
+
                         var hasError = false;
                         if (!IsIntOrEnum(leftType))
                         {
@@ -580,7 +615,11 @@ public static class PredicateSemanticValidator
                             ReportTypeMismatch(context, attributeSyntax, argSyntax, exprText, GetNodePosition(binary.Right), rightType, attrShortName, "int");
                             hasError = true;
                         }
-                        return hasError ? null : compilation.GetSpecialType(SpecialType.System_Int32);
+                        if (hasError) return null;
+                        var sumEnum = EnumOperand(binary.Left, leftType) ?? EnumOperand(binary.Right, rightType);
+                        return sumEnum != null
+                            ? MarkEnum(binary, sumEnum, compilation.GetSpecialType(SpecialType.System_Int32))
+                            : compilation.GetSpecialType(SpecialType.System_Int32);
                     }
 
                     case "<":
@@ -588,6 +627,13 @@ public static class PredicateSemanticValidator
                     case ">":
                     case ">=":
                     {
+                        if (IsFloating(leftType) || IsFloating(rightType))
+                        {
+                            return CheckNumberOperands(binary, leftType, rightType, context, attributeSyntax, argSyntax, exprText, attrShortName)
+                                ? compilation.GetSpecialType(SpecialType.System_Boolean)
+                                : null;
+                        }
+
                         var hasError = false;
                         if (!IsIntOrEnum(leftType))
                         {
@@ -618,8 +664,16 @@ public static class PredicateSemanticValidator
                             return compilation.GetSpecialType(SpecialType.System_Boolean);
                         }
 
-                        var expected = leftIsInt ? "int" : leftIsBool ? "bool" : leftIsString ? "string" : GetTypeName(leftType);
-                        ReportTypeMismatch(context, attributeSyntax, argSyntax, exprText, GetNodePosition(binary.Right), rightType, attrShortName, expected);
+                        // Numbers of different types compare after C#'s promotion; NaN == NaN is false.
+                        // An enum beside a float or double is refused, as in C#.
+                        var enumBesideFloat =
+                            (IsFloating(leftType) && EnumOperand(binary.Right, rightType) != null) ||
+                            (IsFloating(rightType) && EnumOperand(binary.Left, leftType) != null);
+                        if (!enumBesideFloat && NumericResult(leftType, rightType) != null)
+                            return compilation.GetSpecialType(SpecialType.System_Boolean);
+
+                        var expected = IsFloating(leftType) ? "int, float or double" : leftIsInt ? "int" : leftIsBool ? "bool" : leftIsString ? "string" : GetTypeName(leftType);
+                        ReportTypeMismatch(context, attributeSyntax, argSyntax, exprText, GetNodePosition(binary.Right), (enumBesideFloat ? EnumOperand(binary.Right, rightType) : null) ?? rightType, attrShortName, expected);
                         return null;
                     }
 
@@ -796,7 +850,7 @@ public static class PredicateSemanticValidator
                 var enumField = enumType.GetMembers(memberName).OfType<IFieldSymbol>().FirstOrDefault();
                 if (enumField != null)
                 {
-                    return compilation.GetSpecialType(SpecialType.System_Int32);
+                    return MarkEnum(member, enumType, compilation.GetSpecialType(SpecialType.System_Int32));
                 }
 
                 var pos = FindSegmentPosition(exprText, member.Position, memberName);
@@ -841,7 +895,7 @@ public static class PredicateSemanticValidator
             {
                 if (memberType.TypeKind == TypeKind.Enum)
                 {
-                    return compilation.GetSpecialType(SpecialType.System_Int32);
+                    return MarkEnum(member, memberType, compilation.GetSpecialType(SpecialType.System_Int32));
                 }
                 return memberType;
             }
@@ -884,6 +938,9 @@ public static class PredicateSemanticValidator
             if (argumentType == null) return null;
             argumentTypes.Add(argumentType);
         }
+
+        if (TryFloatPredicateCall(call, argumentTypes, context, attributeSyntax, argSyntax, exprText, attrShortName, out var floatResult))
+            return floatResult;
 
         ITypeSymbol? targetType;
         var isStatic = false;
@@ -947,7 +1004,7 @@ public static class PredicateSemanticValidator
         }
 
         return contracted.ReturnType.TypeKind == TypeKind.Enum
-            ? compilation.GetSpecialType(SpecialType.System_Int32)
+            ? MarkEnum(call, contracted.ReturnType, compilation.GetSpecialType(SpecialType.System_Int32))
             : contracted.ReturnType;
     }
 
@@ -1339,6 +1396,108 @@ public static class PredicateSemanticValidator
         return type.SpecialType == SpecialType.System_Int32 || type.TypeKind == TypeKind.Enum;
     }
 
+    private static bool IsFloating(ITypeSymbol type) =>
+        type.SpecialType is SpecialType.System_Double or SpecialType.System_Single;
+
+    /// <summary>
+    /// The type of a mixed number expression, as C# promotes it (#1): <c>int</c>/enum with
+    /// <c>int</c>/enum gives <c>int</c>; <c>int</c> or <c>float</c> with <c>float</c> gives
+    /// <c>float</c>; <c>int</c>, <c>float</c> or <c>double</c> with <c>double</c> gives <c>double</c>;
+    /// anything else, an enum beside a float included, gives null.
+    /// </summary>
+    private static SpecialType? NumericResult(ITypeSymbol left, ITypeSymbol right)
+    {
+        if (IsIntOrEnum(left) && IsIntOrEnum(right)) return SpecialType.System_Int32;
+        var l = left.SpecialType;
+        var r = right.SpecialType;
+        if (!IsNumber(l) || !IsNumber(r)) return null;
+        if (l == SpecialType.System_Double || r == SpecialType.System_Double) return SpecialType.System_Double;
+        if (l == SpecialType.System_Single || r == SpecialType.System_Single) return SpecialType.System_Single;
+        return SpecialType.System_Int32;
+    }
+
+    private static bool IsNumber(SpecialType type) =>
+        type is SpecialType.System_Int32 or SpecialType.System_Single or SpecialType.System_Double;
+
+    /// <summary>
+    /// Reports each operand of a float or double operator that is not an <c>int</c>, <c>float</c> or
+    /// <c>double</c>. True when both are.
+    /// </summary>
+    private static bool CheckNumberOperands(
+        PredicateNode.Binary binary,
+        ITypeSymbol leftType,
+        ITypeSymbol rightType,
+        SyntaxNodeAnalysisContext context,
+        AttributeSyntax attributeSyntax,
+        AttributeArgumentSyntax argSyntax,
+        string exprText,
+        string attrShortName)
+    {
+        const string expected = "int, float or double";
+        var ok = true;
+        var leftEnum = EnumOperand(binary.Left, leftType);
+        if (leftEnum != null || !IsNumber(leftType.SpecialType))
+        {
+            ReportTypeMismatch(context, attributeSyntax, argSyntax, exprText, GetNodePosition(binary.Left), leftEnum ?? leftType, attrShortName, expected);
+            ok = false;
+        }
+        var rightEnum = EnumOperand(binary.Right, rightType);
+        if (rightEnum != null || !IsNumber(rightType.SpecialType))
+        {
+            ReportTypeMismatch(context, attributeSyntax, argSyntax, exprText, GetNodePosition(binary.Right), rightEnum ?? rightType, attrShortName, expected);
+            ok = false;
+        }
+        return ok;
+    }
+
+    /// <summary>The enum type an operand has in C#, though the grammar reads it as an int; null if none.</summary>
+    private static ITypeSymbol? EnumOperand(PredicateNode node, ITypeSymbol type) =>
+        type.TypeKind == TypeKind.Enum ? type : EnumOf(node);
+
+    /// <summary>
+    /// <c>double.IsNaN</c>, <c>double.IsFinite</c> and the same on <c>float</c> (#1): the receiver is
+    /// exactly <c>double</c> or <c>float</c>, and the one argument converts to it without a cast.
+    /// False when the call is not one of these four; otherwise true, with the result type in
+    /// <paramref name="result"/>, or null after a report.
+    /// </summary>
+    private static bool TryFloatPredicateCall(
+        PredicateNode.Call call,
+        IReadOnlyList<ITypeSymbol> argumentTypes,
+        SyntaxNodeAnalysisContext context,
+        AttributeSyntax attributeSyntax,
+        AttributeArgumentSyntax argSyntax,
+        string exprText,
+        string attrShortName,
+        out ITypeSymbol? result)
+    {
+        result = null;
+        if (call.Receiver is not PredicateNode.Member { Path.Count: 1 } name ||
+            name.Path[0] is not ("double" or "float") ||
+            call.Method is not ("IsNaN" or "IsFinite") ||
+            argumentTypes.Count != 1)
+        {
+            return false;
+        }
+
+        var receiver = name.Path[0];
+        var argument = argumentTypes[0].SpecialType;
+        // An enum does not convert to a float or double in C#, though the grammar reads it as an int.
+        var argumentEnum = EnumOperand(call.Arguments[0], argumentTypes[0]);
+        var converts = argumentEnum == null && (receiver == "double"
+            ? IsNumber(argument)
+            : argument is SpecialType.System_Int32 or SpecialType.System_Single);
+        if (!converts)
+        {
+            ReportTypeMismatch(
+                context, attributeSyntax, argSyntax, exprText, GetNodePosition(call.Arguments[0]),
+                argumentEnum ?? argumentTypes[0], attrShortName, receiver);
+            return true;
+        }
+
+        result = context.SemanticModel.Compilation.GetSpecialType(SpecialType.System_Boolean);
+        return true;
+    }
+
     private static string GetTypeName(ITypeSymbol type)
     {
         return type.SpecialType switch
@@ -1348,6 +1507,7 @@ public static class PredicateSemanticValidator
             SpecialType.System_String => "string",
             SpecialType.System_Int64 => "long",
             SpecialType.System_Double => "double",
+            SpecialType.System_Single => "float",
             _ => type.Name,
         };
     }
@@ -1529,6 +1689,7 @@ public static class PredicateSemanticValidator
     private static int GetNodePosition(PredicateNode node) => node switch
     {
         PredicateNode.IntLiteral i => i.Position,
+        PredicateNode.FloatLiteral f => f.Position,
         PredicateNode.BoolLiteral b => b.Position,
         PredicateNode.NullLiteral n => n.Position,
         PredicateNode.StringLiteral s => s.Position,
