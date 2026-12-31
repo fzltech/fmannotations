@@ -175,4 +175,113 @@ public class FloatLiteralTests
         PredicateNode.Index i => ContainsFloat(i.Target) || ContainsFloat(i.IndexExpression),
         _ => false,
     };
+
+    // ---- types (Task 2) ----
+
+    private static string Holder(string attribute) => $$"""
+        using Fmverify.Annotations;
+
+        public enum Color { Red, Green }
+
+        public class Item { public double Weight; }
+
+        {{attribute}}
+        public class Order
+        {
+            public double Price;
+            public float Rate;
+            public int Count;
+            public bool Done;
+            public Color Kind;
+            public double[] Values = null!;
+            public Item[] Items = null!;
+
+            [Ensures("old(Price) <= Price")]
+            public void Raise() { Price = Price + 1; }
+        }
+        """;
+
+    private static string Invariant(string predicate) => Holder($"[Invariant(\"{predicate}\")]");
+
+    [Theory]
+    [InlineData("Price >= 0")]
+    [InlineData("Price <= 0.5")]
+    [InlineData("Rate < 1f")]
+    [InlineData("Rate == Price")]
+    [InlineData("Price + 1 > -Price")]
+    [InlineData("Price - Rate >= Count")]
+    [InlineData("Price != double.NaN")]
+    [InlineData("double.IsNaN(Price)")]
+    [InlineData("!float.IsFinite(Rate)")]
+    [InlineData("double.IsFinite(Rate)")]
+    [InlineData("double.IsNaN(Count)")]
+    [InlineData("all(Items, Weight >= 0.5f)")]
+    [InlineData("Count == 1 && Kind == Color.Red")]
+    public async Task Float_comparisons_Emit_NoDiagnostics(string predicate)
+    {
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(Invariant(predicate));
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Theory]
+    [InlineData("Price == Done", "bool", "int, float or double")]
+    [InlineData("Price < Done", "bool", "int, float or double")]
+    [InlineData("Done + Price > 0", "bool", "int, float or double")]
+    [InlineData("Kind == 1.0", "double", "int")]
+    [InlineData("Kind < 1.0", "Color", "int, float or double")]
+    [InlineData("1.0 == Kind", "Color", "int, float or double")]
+    [InlineData("Kind + 1 < 1.0", "Color", "int, float or double")]
+    [InlineData("Price > Color.Red", "Color", "int, float or double")]
+    [InlineData("Price", "double", "bool")]
+    [InlineData("float.IsNaN(Price)", "double", "float")]
+    [InlineData("double.IsNaN(Done)", "bool", "double")]
+    [InlineData("-Done == 0", "bool", "int")]
+    public async Task Float_type_errors_Emit_FMV0004(string predicate, string actual, string expected)
+    {
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(Invariant(predicate));
+
+        var diag = diagnostics.First();
+        Assert.Equal("FMV0004", diag.Id);
+        Assert.Contains($"evaluates to '{actual}'", diag.GetMessage());
+        Assert.Contains($"requires '{expected}'", diag.GetMessage());
+    }
+
+    [Fact]
+    public async Task A_double_in_membership_Emits_FMV0004()
+    {
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(Invariant("Price in Values"));
+
+        Assert.Equal("FMV0004", Assert.Single(diagnostics).Id);
+    }
+
+    [Fact]
+    public async Task A_double_measure_Emits_FMV0004()
+    {
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(Holder("[Measure(\"Price\")]"));
+
+        Assert.Equal("FMV0004", Assert.Single(diagnostics).Id);
+    }
+
+    [Fact]
+    public async Task A_double_index_Emits_FMV0007()
+    {
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(Invariant("Values[1.0] == 0"));
+
+        Assert.Contains(diagnostics, diag => diag.Id == "FMV0007");
+    }
+
+    [Theory]
+    [InlineData("Count == Done", "bool", "int")]
+    [InlineData("Done == Count", "int", "bool")]
+    [InlineData("Count + Done > 0", "bool", "int")]
+    public async Task Int_and_bool_messages_do_not_change(string predicate, string actual, string expected)
+    {
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(Invariant(predicate));
+
+        var diag = diagnostics.First();
+        Assert.Equal("FMV0004", diag.Id);
+        Assert.Contains($"evaluates to '{actual}'", diag.GetMessage());
+        Assert.Contains($"requires '{expected}'", diag.GetMessage());
+    }
 }
