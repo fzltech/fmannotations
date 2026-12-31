@@ -185,10 +185,10 @@ public sealed class PredicateParser
                 continue;
             }
 
-            if (char.IsDigit(c))
+            if (IsAsciiDigit(c))
             {
                 var start = i;
-                while (i < text.Length && char.IsDigit(text[i])) i++;
+                while (i < text.Length && IsAsciiDigit(text[i])) i++;
                 var digits = text.Substring(start, i - start);
 
                 if (TryReadReal(text, start, ref i, out var real))
@@ -273,10 +273,10 @@ public sealed class PredicateParser
 
         if (at < text.Length && text[at] == '.')
         {
-            if (at + 1 < text.Length && char.IsDigit(text[at + 1]))
+            if (at + 1 < text.Length && IsAsciiDigit(text[at + 1]))
             {
                 at++;
-                while (at < text.Length && char.IsDigit(text[at])) at++;
+                while (at < text.Length && IsAsciiDigit(text[at])) at++;
                 hasFraction = true;
             }
             else if (at + 1 >= text.Length || !(char.IsLetter(text[at + 1]) || text[at + 1] == '_'))
@@ -291,10 +291,10 @@ public sealed class PredicateParser
         {
             var exponent = at + 1;
             if (exponent < text.Length && text[exponent] is '+' or '-') exponent++;
-            if (exponent < text.Length && char.IsDigit(text[exponent]))
+            if (exponent < text.Length && IsAsciiDigit(text[exponent]))
             {
                 at = exponent;
-                while (at < text.Length && char.IsDigit(text[at])) at++;
+                while (at < text.Length && IsAsciiDigit(text[at])) at++;
                 hasExponent = true;
             }
             else if (hasFraction || exponent > at + 1 || exponent >= text.Length || !IsWordCharacter(text[exponent]))
@@ -351,6 +351,10 @@ public sealed class PredicateParser
     }
 
     private static bool IsWordCharacter(char c) => char.IsLetterOrDigit(c) || c == '_';
+
+    /// <summary>A digit as C# reads one in a number: ASCII 0-9 only (#1). A Unicode digit such as
+    /// U+0665 would pass <c>char.IsDigit</c> and then fail <c>double.Parse</c>.</summary>
+    private static bool IsAsciiDigit(char c) => c is >= '0' and <= '9';
 
     private PredicateToken Current => _tokens[_at];
 

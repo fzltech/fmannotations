@@ -99,11 +99,13 @@ From loosest to tightest:
   string that needs a quote or a backslash cannot be written yet.
 - **Integer literals are `int`.** A literal larger than `int.MaxValue` is a syntax error, except
   that `-2147483648` (`int.MinValue`) is accepted when the minus is written directly before it.
-- **Decimal literals are `double`, or `float` with `f`.** They are read in the invariant culture,
-  as the C# compiler reads them, and a `float` literal is read as a `float`, never through a
-  `double`. A literal too large for its type, `1e999`, is a syntax error. A decimal point needs a
-  digit after it: `1.` is a syntax error, and `1.Foo` stays a member path. There are no hex,
-  binary, `m` (decimal) or `_`-separated literals.
+- **Decimal literals are `double`, or `float` with `f`.** Their value is the one the C# compiler
+  gives them; the tools that prove contracts read a `float` literal as a `float`, never through a
+  `double`. The analyzer reads them in the invariant culture only to check them: on .NET Framework
+  hosts its own reading of a literal right at the overflow limit may differ. A literal too large
+  for its type, `1e999`, is a syntax error. Only the ASCII digits 0-9 are digits. A decimal point
+  needs a digit after it: `1.` is a syntax error, and `1.Foo` stays a member path. There are no
+  hex, binary, `m` (decimal) or `_`-separated literals.
 - **A quantifier body reaches as far right as it can.** `forall i: int :: P && Q` quantifies over
   `P && Q`. Parenthesize the quantifier to end it early: `(forall i: int :: P) && Q`.
 
@@ -159,7 +161,9 @@ A minus negates the value after it, so negative literals are written as in C#. `
 
 `1.5`, `15e-1`, `1.5d` and `-0.0` are `double`; `0.25f` is a `float`. The constants of both types
 are written the C# way: `double.NaN`, `double.PositiveInfinity`, `float.MaxValue`, `double.Epsilon`.
-An `int` beside a `double` or `float` is promoted as in C#:
+An `int` beside a `double` or `float` is promoted as in C#, and the promotion can round: an `int`
+above 2^24 beside a `float` becomes the nearest `float` (`16777217 == Rate` holds for
+`Rate == 16777216f`), and `Rate < 0.1` compares with the `double` 0.1, not `0.1f`:
 
 ```csharp
 [Invariant("Price >= 0 && Price - Discount <= 1e6")]
@@ -179,6 +183,11 @@ Comparisons follow C#, not real numbers:
   where `==` does not. A `[Measure]` stays `int`, so a decimal measure is FMV0004 too.
 
 There is no `*` or `/` in the language, for decimals as for integers.
+
+The analyzer checks these types in `[Invariant]` and `[Measure]` (see
+[What each attribute checks at compile time](#what-each-attribute-checks-at-compile-time)). In
+`[Requires]` and `[Ensures]` the same rules hold, but the tools that prove the contract enforce
+them, not the analyzer.
 
 ### `null`
 

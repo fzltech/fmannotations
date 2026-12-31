@@ -1481,14 +1481,16 @@ public static class PredicateSemanticValidator
 
         var receiver = name.Path[0];
         var argument = argumentTypes[0].SpecialType;
-        var converts = receiver == "double"
+        // An enum does not convert to a float or double in C#, though the grammar reads it as an int.
+        var argumentEnum = EnumOperand(call.Arguments[0], argumentTypes[0]);
+        var converts = argumentEnum == null && (receiver == "double"
             ? IsNumber(argument)
-            : argument is SpecialType.System_Int32 or SpecialType.System_Single;
+            : argument is SpecialType.System_Int32 or SpecialType.System_Single);
         if (!converts)
         {
             ReportTypeMismatch(
                 context, attributeSyntax, argSyntax, exprText, GetNodePosition(call.Arguments[0]),
-                argumentTypes[0], attrShortName, receiver);
+                argumentEnum ?? argumentTypes[0], attrShortName, receiver);
             return true;
         }
 

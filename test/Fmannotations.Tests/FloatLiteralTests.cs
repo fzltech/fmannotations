@@ -120,6 +120,20 @@ public class FloatLiteralTests
         Assert.Equal(position, error!.Position);
     }
 
+    /// <summary>Only ASCII digits are digits, as in C#: another Unicode digit is a syntax error, not an analyzer crash.</summary>
+    [Theory]
+    [InlineData("x == 1.٥")]
+    [InlineData("x == ٥f")]
+    [InlineData("x == ٥")]
+    [InlineData("x == 1e٥")]
+    [InlineData("x == ５.0")]
+    public void Non_ascii_digits_are_syntax_errors(string text)
+    {
+        Assert.False(PredicateParser.TryParse(text, out var root, out var error));
+        Assert.Null(root);
+        Assert.NotNull(error);
+    }
+
     [Theory]
     [InlineData("x == 1e999", "'1e999' does not fit in a double, at 5.")]
     [InlineData("x == 1e39f", "'1e39f' does not fit in a float, at 5.")]
@@ -236,6 +250,8 @@ public class FloatLiteralTests
     [InlineData("Price", "double", "bool")]
     [InlineData("float.IsNaN(Price)", "double", "float")]
     [InlineData("double.IsNaN(Done)", "bool", "double")]
+    [InlineData("double.IsNaN(Kind)", "Color", "double")]
+    [InlineData("float.IsFinite(Color.Red)", "Color", "float")]
     [InlineData("-Done == 0", "bool", "int")]
     public async Task Float_type_errors_Emit_FMV0004(string predicate, string actual, string expected)
     {
